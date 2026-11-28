@@ -18,9 +18,9 @@ class DssParametrosSeeder extends Seeder
         $parametros = [
             [
                 'clave' => 'costo_m2',
-                'valor' => 450,
+                'valor' => 493.27,
                 'unidad' => 'MXN/m2',
-                'descripcion' => 'SUPUESTO: costo de bacheo por metro cuadrado (mezcla asfáltica, mano de obra y compactación). Valor de referencia, no oficial.',
+                'descripcion' => 'REFERENCIA: $493.27 MXN/m² para bacheo de 7.5 cm, concepto QL12BC del Tabulador General de Precios Unitarios CDMX, enero 2025. Se usa como aproximación para Oaxaca; validar con precios locales.',
             ],
             [
                 'clave' => 'costo_fijo_movilizacion',

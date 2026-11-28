@@ -44,6 +44,18 @@ class ReporteController extends Controller
         ]);
     }
 
+    public function export(Request $request)
+    {
+        $filters = $request->only(['search', 'estado', 'prioridad', 'municipio_id']);
+
+        return response()->json([
+            'data' => $this->service->exportar($filters)
+                ->map(fn ($r) => $this->service->formato($r))
+                ->values(),
+            'filters' => array_filter($filters, fn ($value) => $value !== null && $value !== ''),
+        ]);
+    }
+
     public function show(Reporte $reporte)
     {
         $reporte->load([
@@ -149,6 +161,7 @@ class ReporteController extends Controller
             'latitud'            => 'required|numeric|between:-90,90',
             'longitud'           => 'required|numeric|between:-180,180',
             'nombre_via'         => 'nullable|string|max:255',
+            'numero_exterior'    => 'nullable|string|max:30',
             'descripcion'        => 'nullable|string|max:1000',
             'direccion_aproximada' => 'nullable|string|max:500',
             'municipio_id'       => 'nullable|integer|exists:municipios,id',
@@ -182,6 +195,7 @@ class ReporteController extends Controller
             'latitud'             => $request->latitud,
             'longitud'            => $request->longitud,
             'nombre_via'          => $request->nombre_via ?? 'Sin nombre',
+            'numero_exterior'     => $request->input('numero_exterior'),
             'descripcion'         => $request->descripcion,
             'direccion_aproximada'=> $request->direccion_aproximada,
             'municipio_id'        => $ubicacion['municipio_id'],

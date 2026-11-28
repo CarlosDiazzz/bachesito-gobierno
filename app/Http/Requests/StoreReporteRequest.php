@@ -20,6 +20,7 @@ class StoreReporteRequest extends FormRequest
             'descripcion'          => 'required|string|min:10|max:1000',
             'tipo_via'             => 'required|in:avenida_principal,calle_secundaria,callejon,boulevard,carretera,privada',
             'nombre_via'           => 'required|string|max:255',
+            'numero_exterior'      => 'nullable|string|max:30',
             'municipio_id'         => 'required|exists:municipios,id',
             'colonia_id'           => 'nullable|exists:colonias,id',
             'calle_id'             => 'nullable|exists:calles,id',

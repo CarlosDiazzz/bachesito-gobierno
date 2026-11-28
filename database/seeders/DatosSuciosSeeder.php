@@ -95,6 +95,7 @@ class DatosSuciosSeeder extends Seeder
                     'calle_id' => $calleId,
                     'tipo_via' => $tipoVia,
                     'nombre_via' => 'Vía simulada '.$sufijo,
+                    'numero_exterior' => '100',
                     'latitud' => $lat,
                     'longitud' => $lng,
                     'descripcion' => "[DATO SIMULADO] {$desc}",

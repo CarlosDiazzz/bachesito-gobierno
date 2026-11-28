@@ -340,6 +340,7 @@ class DemoDataSeeder extends Seeder
                 'colonia_id'         => $r['colonia_id'],
                 'tipo_via'           => $r['tipo_via'],
                 'nombre_via'         => $r['nombre_via'],
+                'numero_exterior'    => $r['numero_exterior'] ?? '100',
                 'latitud'            => $r['latitud'],
                 'longitud'           => $r['longitud'],
                 'descripcion'        => $r['descripcion'],

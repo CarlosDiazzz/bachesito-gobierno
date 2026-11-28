@@ -36,6 +36,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Reportes
     Route::get('/reportes',                     [ReporteController::class, 'index']);
+    Route::get('/reportes/export',              [ReporteController::class, 'export']);
     Route::post('/reportes',                    [ReporteController::class, 'store']);
     Route::get('/reportes/{reporte}',           [ReporteController::class, 'show']);
     Route::patch('/reportes/{reporte}/estado',           [ReporteController::class, 'updateEstado']);

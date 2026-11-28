@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Colonia;
 use App\Services\AiService;
 use App\Services\Dss\IndicadoresService;
 use App\Services\Dss\RecomendacionService;
@@ -30,20 +31,38 @@ class AnalisisController extends Controller
         'dias_min'   => 'nullable|integer|min:0|max:3650',
         'buscar'     => 'nullable|string|max:100',
         'presupuesto' => 'nullable|numeric|min:0|max:1000000000',
+        'peso_severidad' => 'nullable|numeric|min:0|max:100',
+        'peso_tipo_via' => 'nullable|numeric|min:0|max:100',
+        'peso_dias_pendiente' => 'nullable|numeric|min:0|max:100',
+        'peso_score_ia' => 'nullable|numeric|min:0|max:100',
     ]);
 
     $escenario = $datos['escenario'] ?? 'equilibrado';
     $presupuesto = isset($datos['presupuesto']) && $datos['presupuesto'] !== ''
         ? (float) $datos['presupuesto']
         : null;
-    unset($datos['escenario'], $datos['presupuesto']);
+    $pesosPersonalizados = [
+        'severidad' => $datos['peso_severidad'] ?? null,
+        'tipo_via' => $datos['peso_tipo_via'] ?? null,
+        'dias_pendiente' => $datos['peso_dias_pendiente'] ?? null,
+        'score_ia' => $datos['peso_score_ia'] ?? null,
+    ];
+    $pesosPersonalizados = array_filter($pesosPersonalizados, fn ($valor) => $valor !== null && $valor !== '');
+    unset(
+        $datos['escenario'],
+        $datos['presupuesto'],
+        $datos['peso_severidad'],
+        $datos['peso_tipo_via'],
+        $datos['peso_dias_pendiente'],
+        $datos['peso_score_ia']
+    );
 
     $filtros = array_filter(
         $datos,
         fn ($valor) => $valor !== null && $valor !== ''
     );
 
-    $this->topsis->usarEscenario($escenario);
+    $this->topsis->usarEscenario($escenario, $pesosPersonalizados);
 
     $ranking = $this->topsis->rankear($filtros);
     $zonas = $this->topsis->resumenZonas($filtros);
@@ -52,6 +71,9 @@ class AnalisisController extends Controller
     $recomendacion = $this->recomendacion->aplicar($ranking, $presupuesto);
     $ranking = $recomendacion['ranking'];
     $fuente = $this->topsis->fuente();
+    $colonias = Colonia::whereHas('reportes', fn ($query) => $query->whereIn(
+        'estado', ['pendiente', 'validado', 'asignado', 'en_proceso']
+    ))->orderBy('nombre')->pluck('nombre')->values()->all();
 
     return response()->json([
         'ranking' => $ranking,
@@ -70,6 +92,7 @@ class AnalisisController extends Controller
             'pesos' => $this->topsis->pesos(),
             'escenarios' => $this->topsis->escenarios(),
             'filtros' => $filtros,
+            'colonias' => $colonias,
             'generado_at' => now()->toIso8601String(),
         ],
     ]);

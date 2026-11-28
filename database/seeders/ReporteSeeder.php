@@ -119,6 +119,7 @@ class ReporteSeeder extends Seeder
             DB::table('reportes')->insert([
                 'folio'            => $data['folio'],
                 'nombre_via'       => $data['nombre_via'],
+                'numero_exterior'  => '100',
                 'descripcion'      => $data['descripcion'],
                 'latitud'          => $data['latitud'],
                 'longitud'         => $data['longitud'],

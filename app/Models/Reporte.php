@@ -20,6 +20,7 @@ class Reporte extends Model
         'calle_id',
         'tipo_via',
         'nombre_via',
+        'numero_exterior',
         'latitud',
         'longitud',
         'direccion_aproximada',

@@ -44,7 +44,7 @@ public function __construct()
     $this->usarEscenario($this->escenarioActual);
 }
 
-public function usarEscenario(string $escenario): void
+public function usarEscenario(string $escenario, array $pesosPersonalizados = []): void
 {
     if (!array_key_exists($escenario, self::ESCENARIOS)) {
         throw new \InvalidArgumentException(
@@ -54,6 +54,28 @@ public function usarEscenario(string $escenario): void
 
     $this->escenarioActual = $escenario;
     $this->weights = self::ESCENARIOS[$escenario]['pesos'];
+
+    // Los cuatro pesos editables llegan como porcentajes de entrada. La
+    // densidad zonal conserva el peso del escenario y los cuatro criterios se
+    // redistribuyen sobre el porcentaje restante, de modo que la suma sea 1.
+    $criteriosEditables = ['severidad', 'tipo_via', 'dias_pendiente', 'score_ia'];
+    if ($pesosPersonalizados) {
+        $editables = collect($criteriosEditables)->mapWithKeys(function ($criterio) use ($pesosPersonalizados) {
+            $valor = array_key_exists($criterio, $pesosPersonalizados)
+                ? $pesosPersonalizados[$criterio]
+                : ($this->weights[$criterio] * 100);
+
+            return [$criterio => max(0, (float) $valor)];
+        });
+
+        $sumaEditables = $editables->sum();
+        if ($sumaEditables > 0) {
+            $disponible = 1 - $this->weights['densidad_zona'];
+            foreach ($criteriosEditables as $criterio) {
+                $this->weights[$criterio] = ($editables[$criterio] / $sumaEditables) * $disponible;
+            }
+        }
+    }
 }
 
 public function escenarios(): array
@@ -264,7 +286,7 @@ public function escenarioActual(): string
 
         $motivos = DssEtlAnomalia::where('ejecucion_id', $this->ejecucionEtl->id)
             ->whereIn('reporte_id', $reportes->pluck('id'))
-            ->where('tipo_anomalia', 'sin_analisis_ia')
+            ->whereIn('tipo_anomalia', ['sin_analisis_ia', 'campo_faltante'])
             ->get()
             ->groupBy('reporte_id');
 
@@ -350,6 +372,7 @@ public function escenarioActual(): string
             'id'            => $r->id,
             'folio'         => $r->folio,
             'nombre_via'    => $r->nombre_via,
+            'numero_exterior' => $r->numero_exterior,
             'colonia'       => $r->colonia?->nombre ?? '—',
             'municipio'     => $r->municipio?->nombre ?? '—',
             'estado'        => $r->estado,

@@ -5,6 +5,7 @@ import Sidebar from '../components/Sidebar'
 import TopBar from '../components/TopBar'
 import Badge from '../components/Badge'
 import { api } from '../lib/api'
+import { descargarLibroExcel } from '../lib/exportExcel'
 import { PRIORIDAD_COLOR, ESTADO_COLOR, ESTADO_LABEL } from '../data/mockData'
 
 const PRIO_LABEL = { critica: 'Crítica', alta: 'Alta', media: 'Media', baja: 'Baja' }
@@ -25,6 +26,7 @@ export default function Reportes() {
   const [estFilter, setEst]       = useState('')
   const [selected,  setSelected]  = useState(new Set())
   const [page,      setPage]      = useState(1)
+  const [exportando, setExportando] = useState(false)
 
   const fetchReportes = useCallback(async () => {
     setLoading(true)
@@ -51,6 +53,98 @@ export default function Reportes() {
   }
   function toggleAll() {
     setSelected(prev => prev.size === reportes.length ? new Set() : new Set(reportes.map(r => r.id)))
+  }
+
+  async function exportarReportes() {
+    setExportando(true)
+    try {
+      const params = new URLSearchParams()
+      if (search) params.set('search', search)
+      if (priFilter) params.set('prioridad', priFilter)
+      if (estFilter) params.set('estado', estFilter)
+
+      const respuesta = await api.get(`/api/reportes/export?${params}`)
+      const reportesExportados = respuesta.data ?? []
+      const rows = reportesExportados.map(r => ({
+        folio: r.folio,
+        via: r.nombre_via,
+        numeroExterior: r.numero_exterior,
+        colonia: r.colonia,
+        municipio: r.municipio,
+        prioridad: PRIO_LABEL[r.prioridad] ?? r.prioridad,
+        estado: ESTADO_LABEL[r.estado] ?? r.estado,
+        score: Number(r.score_prioridad ?? 0),
+        tipoVia: r.tipo_via,
+        direccion: r.direccion_aproximada,
+        latitud: Number(r.latitud ?? 0),
+        longitud: Number(r.longitud ?? 0),
+        fecha: r.fecha_reporte ? new Date(r.fecha_reporte) : null,
+        descripcion: r.descripcion,
+      }))
+      const conteos = reportesExportados.reduce((total, reporte) => {
+        total[reporte.estado] = (total[reporte.estado] || 0) + 1
+        return total
+      }, {})
+      const filtrosDescripcion = [
+        search && `Búsqueda: ${search}`,
+        priFilter && `Prioridad: ${PRIO_LABEL[priFilter] ?? priFilter}`,
+        estFilter && `Estado: ${ESTADO_LABEL[estFilter] ?? estFilter}`,
+      ].filter(Boolean).join(' · ') || 'Sin filtros'
+
+      await descargarLibroExcel({
+        filename: `reportes-${new Date().toISOString().slice(0, 10)}.xlsx`,
+        summary: {
+          title: 'Reporte de baches',
+          subtitle: 'Listado filtrado de reportes ciudadanos',
+          metadata: [
+            { label: 'Fecha de generación', value: new Date() },
+            { label: 'Filtros aplicados', value: filtrosDescripcion },
+            { label: 'Registros exportados', value: rows.length },
+          ],
+          metrics: [
+            { label: 'Pendientes', value: conteos.pendiente || 0, description: 'Reportes aún pendientes de atención.' },
+            { label: 'En proceso', value: conteos.en_proceso || 0, description: 'Reportes en atención o reparación.' },
+            { label: 'Resueltos', value: conteos.resuelto || 0, description: 'Reportes marcados como resueltos.' },
+            { label: 'Rechazados', value: conteos.rechazado || 0, description: 'Reportes rechazados.' },
+          ],
+          notes: [
+            'La hoja Reportes contiene todos los registros que coinciden con los filtros, no sólo los que aparecen en la página actual.',
+            'El puntaje de prioridad corresponde al puntaje registrado para cada reporte; esta exportación no recalcula TOPSIS.',
+          ],
+        },
+        sheets: [{
+          name: 'Reportes',
+          title: 'Detalle de reportes',
+          subtitle: 'Tabla filtrable. Usa las flechas de los encabezados para ordenar o filtrar.',
+          columns: [
+            { key: 'folio', header: 'Folio', width: 18 },
+            { key: 'via', header: 'Vía', width: 28 },
+            { key: 'numeroExterior', header: 'Número exterior', width: 18 },
+            { key: 'colonia', header: 'Colonia', width: 24 },
+            { key: 'municipio', header: 'Municipio', width: 24 },
+            { key: 'prioridad', header: 'Prioridad', width: 14 },
+            { key: 'estado', header: 'Estado', width: 16 },
+            { key: 'score', header: 'Puntaje de prioridad', width: 20, numberFormat: '0.0' },
+            { key: 'tipoVia', header: 'Tipo de vía', width: 18 },
+            { key: 'direccion', header: 'Dirección', width: 36 },
+            { key: 'latitud', header: 'Latitud', width: 12, numberFormat: '0.000000' },
+            { key: 'longitud', header: 'Longitud', width: 12, numberFormat: '0.000000' },
+            { key: 'fecha', header: 'Fecha de reporte', width: 18, numberFormat: 'dd/mm/yyyy' },
+            { key: 'descripcion', header: 'Descripción', width: 48 },
+          ],
+          rows,
+          rowStyle: (excelRow, row) => {
+            const priorityFill = { Crítica: 'FFFFE2E2', Alta: 'FFFFF1E6', Media: 'FFFFF8DB', Baja: 'FFE8F5E9' }[row.prioridad]
+            if (priorityFill) excelRow.getCell(6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: priorityFill } }
+          },
+        }],
+      })
+    } catch (e) {
+      console.error(e)
+      window.alert(e.message || 'No se pudo exportar el archivo de Excel')
+    } finally {
+      setExportando(false)
+    }
   }
 
   const counts = {
@@ -91,8 +185,8 @@ export default function Reportes() {
               <button onClick={() => navigate('/reportes/nuevo')} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px 16px', borderRadius: '6px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>
                 <Plus size={15} /> Nuevo
               </button>
-              <button style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px 16px', borderRadius: '6px', background: 'var(--primary)', color: 'white', border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: 500 }}>
-                <Download size={15} /> Exportar
+              <button onClick={exportarReportes} disabled={exportando} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px 16px', borderRadius: '6px', background: 'var(--primary)', color: 'white', border: 'none', cursor: exportando ? 'wait' : 'pointer', fontSize: '13px', fontWeight: 500, opacity: exportando ? 0.7 : 1 }}>
+                <Download size={15} /> {exportando ? 'Generando…' : 'Exportar Excel'}
               </button>
             </div>
           </div>

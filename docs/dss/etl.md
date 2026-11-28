@@ -79,6 +79,20 @@ empieza con `[DATO SIMULADO]`). No se incluye en `DatabaseSeeder`.
 | SIM-0017 – 0018 | Fecha de reporte futura | Descartados |
 | SIM-0019 – 0020 | Resolución anterior al reporte | Marcados |
 
+## Regla de ubicación incompleta
+
+Además de las reglas anteriores, cada reporte conservado se revisa antes de calcular TOPSIS:
+
+- Si falta `numero_exterior`, o se captura como `S/N`, `sin número` o `N/A`, se registra una anomalía
+  `campo_faltante` con acción `marcado`.
+- Si falta `nombre_via` o se captura como `Sin nombre`, se registra la misma anomalía para ese campo.
+- Si falta `colonia_id`, se conserva la regla 6: primero se intenta imputar la colonia por la calle o
+  por un vecino cercano; si no hay referencia, queda como "Sin colonia" y se marca.
+
+El reporte nunca se elimina por estos faltantes: queda en `dss_reportes_limpios`, pero con
+`datos_suficientes = false`, por lo que no entra al ranking TOPSIS y aparece en la sección **Sin
+sustento** para revisión. Si además falta el análisis IA, ambas advertencias se conservan.
+
 ## Regla 6: colonia faltante
 
 Cuando `colonia_id` es nulo, el ETL intenta, en orden:
@@ -132,3 +146,6 @@ Lectura:
   se pudo imputar: no tienen calle asociada y el reporte con colonia más cercano está a entre 258 m
   y 1.2 km. Por eso quedaron marcados como "Sin colonia".
 - Las demás anomalías provienen de los datos simulados (`SIM-`).
+
+Los conteos pueden variar si la base contiene reportes ciudadanos sin número exterior, nombre de vía
+o colonia; esos casos se contabilizan como `campo_faltante` sin descartarse.

@@ -13,6 +13,23 @@ class ReporteService
 {
     public function listar(array $filters = [], int $perPage = 20): LengthAwarePaginator
     {
+        return $this->consulta($filters)
+            ->orderByDesc('score_prioridad')
+            ->orderByDesc('fecha_reporte')
+            ->paginate($perPage);
+    }
+
+    /** Todos los reportes que coinciden con los filtros, para exportaciones. */
+    public function exportar(array $filters = [])
+    {
+        return $this->consulta($filters)
+            ->orderByDesc('score_prioridad')
+            ->orderByDesc('fecha_reporte')
+            ->get();
+    }
+
+    private function consulta(array $filters)
+    {
         $q = Reporte::with([
             'ciudadano:id,name',
             'colonia:id,nombre',
@@ -40,9 +57,7 @@ class ReporteService
             $q->where('municipio_id', $municipioId);
         }
 
-        return $q->orderByDesc('score_prioridad')
-                 ->orderByDesc('fecha_reporte')
-                 ->paginate($perPage);
+        return $q;
     }
 
     private function fotoUrl(?\App\Models\ReporteFoto $foto): ?string
@@ -79,6 +94,7 @@ class ReporteService
             'prioridad'        => $reporte->prioridad,
             'score_prioridad'  => $reporte->score_prioridad ?? 0,
             'nombre_via'       => $reporte->nombre_via,
+            'numero_exterior'  => $reporte->numero_exterior,
             'colonia'          => $reporte->colonia?->nombre ?? '—',
             'municipio'        => $reporte->municipio?->nombre ?? '—',
             'latitud'          => (float) $reporte->latitud,

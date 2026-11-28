@@ -12,6 +12,8 @@ ejecución del ETL (`php artisan dss:etl`).
 |---|---|---|---|---|---|---|
 | `severidad` | `float` | `reporte_ai_analisis.severidad_ia` | Gravedad del bache estimada por la IA a partir de la foto | Origen: `alta`, `media`, `baja`, `NULL`. Transformado: 0.10 – 1.00 | Si no hay análisis IA o la confianza es < 0.5, el registro se **marca** con `datos_suficientes = false` (regla 4) | `alta`→1.00, `media`→0.60, `baja`→0.20, nulo→0.10 (misma escala que `TopsisService`) |
 | `tipo_via` | `float` | `reportes.tipo_via`; si es nulo, `calles.tipo` vía `reportes.calle_id` | Importancia de la vía donde está el bache | Origen: `carretera`, `avenida_principal`, `boulevard`, `calle_secundaria`, `callejon`, `privada`. Transformado: 0.20 – 1.00 | Si es nulo se **imputa** (regla 3) | `carretera`→1.00, `avenida_principal`→0.90, `boulevard`→0.80, `calle_secundaria`→0.50, `callejon`→0.20, otro (`privada`)→0.30 |
+| `numero_exterior` | `string` nullable | `reportes.numero_exterior` | Número del domicilio o referencia exterior del bache | Texto libre; también puede ser `S/N` | Vacío, `S/N`, `sin número` o `N/A` se **marca** como `campo_faltante` | Se conserva el valor original; el reporte queda con `datos_suficientes = false` |
+| `nombre_via` | `string` nullable | `reportes.nombre_via` | Nombre de la calle o avenida reportada | Texto libre | Vacío o `Sin nombre` se **marca** como `campo_faltante` | Se conserva el valor original; el reporte queda con `datos_suficientes = false` |
 | `dias_pendiente` | `int` | Cálculo: días entre `reportes.fecha_reporte` y el momento de la ejecución | Antigüedad del reporte sin atender | ≥ 1 | `fecha_reporte` no puede ser nula ni futura; si lo es, el registro se **descarta** (regla 5) | `max(floor(días), 1)` |
 | `densidad_zona` | `int` | Cálculo: reportes limpios a ≤ 200 m (haversine) | Concentración de baches en la zona | ≥ 1 | Se calcula **después** de fusionar duplicados para no inflar la densidad | `1 + número de otros reportes limpios a ≤ 200 m` |
 | `score_ia` | `float` | `reportes.score_prioridad` | Puntaje de prioridad calculado por `ScoreService` | 0 – 100 | Ninguna (nulo → 0) | Copia directa; nulo → 0 |
@@ -24,7 +26,7 @@ ejecución del ETL (`php artisan dss:etl`).
 | Nombre | Tipo | Significado |
 |---|---|---|
 | `num_reportes_fusionados` | `int` | 1 + número de duplicados fusionados en este reporte (regla 2). Sirve como evidencia de recurrencia ciudadana. |
-| `datos_suficientes` | `bool` | `false` si el análisis IA falta o no es confiable (regla 4). |
+| `datos_suficientes` | `bool` | `false` si el análisis IA falta/no es confiable o si falta número exterior, nombre de vía o colonia. |
 | `ejecucion_id` | FK | Ejecución del ETL que generó el registro (`dss_etl_ejecuciones`). |
 
 ## Reglas de limpieza (6 reglas)
@@ -41,8 +43,10 @@ Los umbrales son constantes con nombre al inicio de `app/Services/Dss/EtlService
 | 5b | `fecha_resolucion` anterior a `fecha_reporte` | — | `fecha_invalida` | `marcado` | advertencia |
 | 6 | `colonia_id` nulo. Se imputa, en este orden: (a) la colonia de la calle asociada; (b) la colonia del reporte limpio más cercano dentro del radio. Solo se toman como referencia reportes con colonia original, no imputada en la misma ejecución, para no encadenar imputaciones. Si ninguna aplica, queda como "Sin colonia" | `RADIO_IMPUTACION_COLONIA_M = 200` | `campo_faltante` (campo `colonia_id`) | `imputado` / `marcado` | advertencia |
 
+| 7 | Falta `numero_exterior` o `nombre_via` (incluye `S/N`, `sin número`, `N/A` y `Sin nombre`) | — | `campo_faltante` | `marcado` (`datos_suficientes = false`) | advertencia |
+
 **Orden de aplicación:** primero las reglas que descartan (1 y 5a). Un registro descartado ya no
-pasa por las demás reglas. Después se deduplica (2) y al final se imputa o se marca (3, 4, 5b y 6).
+pasa por las demás reglas. Después se deduplica (2) y al final se imputa o se marca (3, 4, 5b, 6 y 7).
 La imputación de colonia solo se escribe en `dss_reportes_limpios.colonia_id`; la tabla `reportes`
 no se modifica.
 Un registro puede acumular varias advertencias, pero cuenta una sola vez en

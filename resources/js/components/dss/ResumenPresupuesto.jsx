@@ -91,7 +91,10 @@ export default function ResumenPresupuesto({ meta, presupuesto, setPresupuesto, 
         {meta?.parametros_costo && (
           <p style={{ margin:'10px 0 0', fontSize:10, color:'var(--text-muted)' }}>
             Costo por bache = área × {dinero(meta.parametros_costo.costo_m2)}/m² + {dinero(meta.parametros_costo.costo_fijo_movilizacion)} de movilización
-            (área supuesta {meta.parametros_costo.area_default_m2} m² si la IA no la estimó). Valores supuestos, no oficiales.
+            (área supuesta {meta.parametros_costo.area_default_m2} m² si la IA no la estimó). El costo por m² toma como referencia el concepto QL12BC del Tabulador General de Precios Unitarios CDMX, enero 2025; el fijo de movilización y la aplicación en Oaxaca son supuestos locales.
+            {meta.parametros_costo.fuente_costo_m2?.url && (
+              <> <a href={meta.parametros_costo.fuente_costo_m2.url} target="_blank" rel="noreferrer" style={{ color:'var(--primary)', fontWeight:800 }}>Ver fuente</a>.</>
+            )}
           </p>
         )}
       </div>

@@ -93,6 +93,7 @@ export default function NuevoReporte() {
   const [coords,     setCoords]     = useState(null)
   const [form,       setForm]       = useState({
     nombre_via: '',
+    numero_exterior: '',
     tipo_via: 'avenida_principal',
     descripcion: '',
     municipio_id: '',
@@ -135,6 +136,7 @@ export default function NuevoReporte() {
         colonia_id: data.colonia_id ? String(data.colonia_id) : '',
         calle_id: data.calle_id ? String(data.calle_id) : '',
         nombre_via: data.nombre_via ?? prev.nombre_via,
+        numero_exterior: data.numero_exterior ?? prev.numero_exterior,
         tipo_via: data.tipo_via ?? prev.tipo_via,
         direccion_aproximada: data.direccion_aproximada ?? prev.direccion_aproximada,
       }))
@@ -177,6 +179,7 @@ export default function NuevoReporte() {
     fd.append('latitud',    coords[0])
     fd.append('longitud',   coords[1])
     fd.append('nombre_via', form.nombre_via)
+    if (form.numero_exterior) fd.append('numero_exterior', form.numero_exterior)
     fd.append('tipo_via',   form.tipo_via)
     fd.append('descripcion', form.descripcion)
     fd.append('municipio_id', form.municipio_id)
@@ -311,6 +314,12 @@ export default function NuevoReporte() {
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>Nombre de la vía *</label>
                     <input value={form.nombre_via} onChange={e => setForm(f => ({...f, nombre_via: e.target.value}))} placeholder="Ej: Avenida Independencia" required style={inputStyle} />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>Número exterior</label>
+                    <input value={form.numero_exterior} onChange={e => setForm(f => ({...f, numero_exterior: e.target.value}))} placeholder="Ej: 204 o S/N" style={inputStyle} />
+                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '5px 0 0' }}>Si falta, el ETL lo marcará como dato pendiente de completar.</p>
                   </div>
 
                   <div>

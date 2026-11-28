@@ -14,6 +14,8 @@ use App\Models\Presupuesto;
  */
 class RecomendacionService
 {
+    private const FUENTE_COSTO_M2 = 'https://www.obras.cdmx.gob.mx/storage/app/media/Tabulador%20General%20de%20Precios%20Unitarios%20del%20Gobierno%20de%20la%20Ciudad%20de%20Mexico%20ENERO%202025/tabulador-general-de-precios-unitarios-del-gobierno-de-la-ciudad-de-mexico-enero-2025.pdf';
+
     /** Un criterio "destaca" si su valor ponderado alcanza esta fracción del ideal positivo. */
     public const UMBRAL_DESTACA = 0.75;
 
@@ -36,6 +38,12 @@ class RecomendacionService
     public function aplicar(array $ranking, ?float $presupuestoSolicitado = null): array
     {
         $parametros = DssParametro::valores();
+        $parametros['fuente_costo_m2'] = [
+            'descripcion' => 'Tabulador General de Precios Unitarios CDMX, enero 2025, concepto QL12BC: bacheo de 7.5 cm con mezcla asfáltica, incluye materiales, mano de obra, herramienta y equipo.',
+            'valor_referencia' => 493.27,
+            'unidad' => 'MXN/m²',
+            'url' => self::FUENTE_COSTO_M2,
+        ];
         [$presupuesto, $origen, $periodo] = $this->resolverPresupuesto($presupuestoSolicitado);
 
         $total = count($ranking);

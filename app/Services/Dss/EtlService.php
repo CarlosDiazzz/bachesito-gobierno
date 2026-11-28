@@ -150,24 +150,30 @@ class EtlService
         $conAdvertencia = 0;
 
         foreach ($conservados as $r) {
+            $anomaliasUbicacion = $this->validarDatosUbicacion($r);
             [$tipoVia, $anomaliaVia] = $this->imputarTipoVia($r);
             $anomaliaIa = $this->validarAnalisisIa($r);
             $anomaliaResolucion = $this->validarFechaResolucion($r);
             [$coloniaId, $anomaliaColonia] = $this->imputarColonia($r, $conservados);
 
-            $propias = array_filter([$anomaliaVia, $anomaliaIa, $anomaliaResolucion, $anomaliaColonia]);
+            $propias = array_merge(
+                $anomaliasUbicacion,
+                array_values(array_filter([$anomaliaVia, $anomaliaIa, $anomaliaResolucion, $anomaliaColonia]))
+            );
             array_push($anomalias, ...$propias);
 
             if (count($propias) > 0) {
                 $conAdvertencia++;
             }
 
+            $ubicacionIncompleta = count($anomaliasUbicacion) > 0 || $r->colonia_id === null;
+
             $limpios[$r->id] = [
                 'reporte' => $r,
                 'tipo_via' => $tipoVia,
                 'colonia_id' => $coloniaId,
                 'num_reportes_fusionados' => 1 + ($fusionados[$r->id] ?? 0),
-                'datos_suficientes' => $anomaliaIa === null,
+                'datos_suficientes' => $anomaliaIa === null && ! $ubicacionIncompleta,
             ];
         }
 
@@ -344,6 +350,53 @@ class EtlService
         }
 
         return null;
+    }
+
+    /**
+     * Marca la ubicación incompleta sin descartar el reporte. Estos campos
+     * son necesarios para identificar y revisar el bache antes de priorizarlo.
+     * La colonia se marca en imputarColonia(), que conserva la lógica de
+     * imputación y deja el motivo exacto (imputado o sin referencia).
+     */
+    private function validarDatosUbicacion(Reporte $r): array
+    {
+        $faltantes = [];
+
+        if ($this->estaVacio($r->numero_exterior) || $this->esSinNumero($r->numero_exterior)) {
+            $faltantes[] = $this->anomalia(
+                $r,
+                'campo_faltante',
+                'numero_exterior',
+                $r->numero_exterior,
+                'marcado',
+                'Falta el número exterior de la calle: el reporte se conserva, pero queda en datos faltantes para revisión.',
+                'advertencia'
+            );
+        }
+
+        if ($this->estaVacio($r->nombre_via) || mb_strtolower(trim((string) $r->nombre_via)) === 'sin nombre') {
+            $faltantes[] = $this->anomalia(
+                $r,
+                'campo_faltante',
+                'nombre_via',
+                $r->nombre_via,
+                'marcado',
+                'Falta el nombre de la calle o avenida: el reporte se conserva, pero queda en datos faltantes para revisión.',
+                'advertencia'
+            );
+        }
+
+        return $faltantes;
+    }
+
+    private function estaVacio(?string $valor): bool
+    {
+        return $valor === null || trim($valor) === '';
+    }
+
+    private function esSinNumero(?string $valor): bool
+    {
+        return preg_match('/^(s\/?n|sin\s+n[uú]mero|n\/?a)$/iu', trim((string) $valor)) === 1;
     }
 
     /** Regla 5b: fecha_resolucion anterior a fecha_reporte → marcado. */

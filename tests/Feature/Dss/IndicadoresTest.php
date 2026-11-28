@@ -65,6 +65,8 @@ class IndicadoresTest extends TestCase
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
             'tipo_via' => 'calle_secundaria',
+            'nombre_via' => 'Calle de prueba',
+            'numero_exterior' => '100',
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
@@ -105,7 +107,7 @@ class IndicadoresTest extends TestCase
 
     /**
      * 7 baches en 6 colonias. Días: 10, 40, 25, 5, 20, 30, 15 → media 20.7, mediana 20.
-     * Costos: 1,650 + 1,425 + 1,290 + 1,380 + 1,425 × 3 = 10,020.
+     * Costos según los parámetros de costo vigentes del DSS.
      */
     private function crearDatosConocidos(): void
     {
@@ -175,8 +177,8 @@ class IndicadoresTest extends TestCase
         $cobertura = $r['indicadores']['cobertura_presupuestal'];
         $cubiertos = $r['indicadores']['baches_cubiertos'];
 
-        $this->assertEqualsWithDelta(10020, $cobertura['detalle']['costo_total_pendiente'], 0.01);
-        $this->assertEqualsWithDelta(round($r['meta']['costo_recomendados'] / 10020 * 100, 1), $cobertura['valor'], 0.001);
+        $this->assertEqualsWithDelta(10175.79, $cobertura['detalle']['costo_total_pendiente'], 0.01);
+        $this->assertEqualsWithDelta(round($r['meta']['costo_recomendados'] / 10175.79 * 100, 1), $cobertura['valor'], 0.001);
         $this->assertEqualsWithDelta(round($r['meta']['num_recomendados'] / 7 * 100, 1), $cubiertos['valor'], 0.001);
         $this->assertGreaterThan(0, $cobertura['valor']);
         $this->assertLessThan(100, $cobertura['valor']);
@@ -219,7 +221,7 @@ class IndicadoresTest extends TestCase
         }
         // Los excluidos no entran al denominador
         $this->assertSame(7, $ind['baches_cubiertos']['detalle']['total']);
-        $this->assertEqualsWithDelta(10020, $ind['cobertura_presupuestal']['detalle']['costo_total_pendiente'], 0.01);
+        $this->assertEqualsWithDelta(10175.79, $ind['cobertura_presupuestal']['detalle']['costo_total_pendiente'], 0.01);
     }
 
     public function test_presupuesto_cero_da_cobertura_cero(): void

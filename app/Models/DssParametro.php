@@ -11,7 +11,7 @@ class DssParametro extends Model
 
     /** Valores por defecto (supuestos) si la tabla no tiene el parámetro. */
     public const DEFAULTS = [
-        'costo_m2' => 450.0,
+        'costo_m2' => 493.27,
         'costo_fijo_movilizacion' => 1200.0,
         'area_default_m2' => 0.5,
     ];

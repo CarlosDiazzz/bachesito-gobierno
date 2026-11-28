@@ -57,6 +57,8 @@ class EtlServiceTest extends TestCase
             'municipio_id' => $this->municipioId,
             'colonia_id' => $this->coloniaId,
             'tipo_via' => 'calle_secundaria',
+            'nombre_via' => 'Calle de prueba',
+            'numero_exterior' => '100',
             // Cada reporte a ~550 m del anterior para no generar duplicados accidentales
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
@@ -228,6 +230,32 @@ class EtlServiceTest extends TestCase
         $this->assertSame('30', $this->anomaliasDe($confianzaBaja)->sole()->valor_original);
         $this->assertTrue($this->limpioDe($confianzaOk)->datos_suficientes);
         $this->assertCount(0, $this->anomaliasDe($confianzaOk));
+    }
+
+    public function test_registra_numero_nombre_de_via_y_colonia_faltantes_sin_descartar(): void
+    {
+        $sinNumero = $this->crearReporte(['numero_exterior' => null]);
+        $sinNombre = $this->crearReporte(['nombre_via' => null]);
+        $sinColonia = $this->crearReporte(['colonia_id' => null]);
+
+        $e = $this->ejecutar();
+
+        $this->assertSame(3, $e->registros_cargados);
+        $this->assertSame(3, $e->registros_con_advertencia);
+
+        foreach ([
+            $sinNumero => 'numero_exterior',
+            $sinNombre => 'nombre_via',
+            $sinColonia => 'colonia_id',
+        ] as $id => $campo) {
+            $anomalia = $this->anomaliasDe($id)->firstWhere('campo', $campo);
+
+            $this->assertNotNull($anomalia);
+            $this->assertSame('campo_faltante', $anomalia->tipo_anomalia);
+            $this->assertSame('marcado', $anomalia->accion_tomada);
+            $this->assertSame('advertencia', $anomalia->severidad);
+            $this->assertFalse($this->limpioDe($id)->datos_suficientes);
+        }
     }
 
     // ── Regla 5: fechas ───────────────────────────────────────────────────────

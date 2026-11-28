@@ -62,6 +62,14 @@ El detalle de cada variable está en [diccionario-datos.md](diccionario-datos.md
   escenarios.
 - **Score IA 0.05:** se reduce al mínimo porque es redundante con la severidad.
 
+### Pesos personalizados
+
+La interfaz permite modificar severidad, tipo de vía, días pendientes y score IA mediante
+sliders. Los cuatro criterios distribuyen el 85% disponible y la densidad zonal conserva el
+15%, por lo que el total es siempre 100%. Se envían como porcentajes en `peso_severidad`,
+`peso_tipo_via`, `peso_dias_pendiente` y `peso_score_ia` al endpoint `GET /api/analisis/topsis`.
+La comparación de escenarios mantiene los pesos base en el escenario que no se está editando.
+
 ## 4. Pasos de TOPSIS
 
 Dada la matriz de decisión $X = [x_{ij}]$ con $m$ baches (filas) y $n = 5$ criterios (columnas):
@@ -135,9 +143,22 @@ oficiales**, y deben ajustarse con precios reales del municipio.
 
 | Parámetro | Valor | Unidad | Uso |
 |---|---:|---|---|
-| `costo_m2` | 450 | MXN/m² | Mezcla asfáltica, mano de obra y compactación |
-| `costo_fijo_movilizacion` | 1,200 | MXN | Cuadrilla, equipo y señalización por bache |
+| `costo_m2` | 493.27 | MXN/m² | Referencia del concepto QL12BC del Tabulador General de Precios Unitarios CDMX, enero 2025: bacheo de 7.5 cm, con materiales, mano de obra, herramienta y equipo |
+| `costo_fijo_movilizacion` | 1,200 | MXN | Supuesto local para movilización de cuadrilla y señalización; no está sustentado por el tabulador anterior |
 | `area_default_m2` | 0.5 | m² | Se usa cuando la IA no estimó el área |
+
+### Fuente y supuestos del costo
+
+El costo unitario de **493.27 MXN/m²** se toma como referencia pública del concepto **QL12BC**
+del [Tabulador General de Precios Unitarios del Gobierno de la Ciudad de México, edición 2024
+para ajuste de enero de 2025](https://www.obras.cdmx.gob.mx/storage/app/media/Tabulador%20General%20de%20Precios%20Unitarios%20del%20Gobierno%20de%20la%20Ciudad%20de%20Mexico%20ENERO%202025/tabulador-general-de-precios-unitarios-del-gobierno-de-la-ciudad-de-mexico-enero-2025.pdf),
+página 280. El concepto corresponde a bacheo de 7.5 cm e incluye materiales, mano de obra,
+herramienta y equipo. Es una referencia de CDMX, no un precio oficial para Oaxaca de Juárez;
+debe validarse con cotizaciones o precios unitarios municipales.
+
+El modelo mantiene un cargo fijo de 1,200 MXN por movilización y señalización, y usa 0.5 m²
+cuando la IA no estima el área. Ambos son supuestos operativos locales y pueden duplicar partidas
+incluidas en un contrato real, por lo que deben revisarse antes de comprometer presupuesto.
 
 ## 8. Ejemplo de cálculo manual
 
@@ -214,14 +235,14 @@ efecto que se busca con el escenario de rezago.
 
 ### 8.5 Costo y selección con $P$ = $3,000 (escenario equilibrado)
 
-| Posición | Bache | Área | Costo = área × 450 + 1,200 | ¿Cabe en el saldo? | Decisión | Saldo |
+| Posición | Bache | Área | Costo = área × 493.27 + 1,200 | ¿Cabe en el saldo? | Decisión | Saldo |
 |---:|---|---|---:|---|---|---:|
-| 1 | B1 | 1.0 m² | $1,650 | 1,650 ≤ 3,000 sí | **recomendado** | $1,350 |
-| 2 | B2 | 0.5 m² (supuesta) | $1,425 | 1,425 ≤ 1,350 no | en espera | $1,350 |
-| 3 | B3 | 0.2 m² | $1,290 | 1,290 ≤ 1,350 sí | **recomendado** | $60 |
+| 1 | B1 | 1.0 m² | $1,693.27 | 1,693.27 ≤ 3,000 sí | **recomendado** | $1,306.73 |
+| 2 | B2 | 0.5 m² (supuesta) | $1,446.64 | 1,446.64 ≤ 1,306.73 no | en espera | $1,306.73 |
+| 3 | B3 | 0.2 m² | $1,298.65 | 1,298.65 ≤ 1,306.73 sí | **recomendado** | $8.08 |
 
-Resultado: 2 recomendados, $2,940 comprometidos y $60 de saldo. B3 entra aunque B2 está mejor
+Resultado: 2 recomendados, $2,991.92 comprometidos y $8.08 de saldo. B3 entra aunque B2 está mejor
 rankeado, porque B2 ya no cabe en el saldo (regla greedy en orden de ranking).
 
 Frase que genera el sistema para B3:
-*"Recomendado: posición 3 de 3, destaca en tipo de vía; costo $1,290, entra con saldo de $60."*
+*"Recomendado: posición 3 de 3, destaca en tipo de vía; costo $1,298.65, entra con saldo de $8.08."*

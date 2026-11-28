@@ -37,6 +37,8 @@ class TopsisDiasTest extends TestCase
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
             'tipo_via' => $tipoVia,
+            'nombre_via' => 'Calle de prueba',
+            'numero_exterior' => '100',
             'latitud' => $lat,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
