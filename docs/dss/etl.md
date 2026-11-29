@@ -83,15 +83,26 @@ empieza con `[DATO SIMULADO]`). No se incluye en `DatabaseSeeder`.
 
 Además de las reglas anteriores, cada reporte conservado se revisa antes de calcular TOPSIS:
 
-- Si falta `numero_exterior`, o se captura como `S/N`, `sin número` o `N/A`, se registra una anomalía
-  `campo_faltante` con acción `marcado`.
-- Si falta `nombre_via` o se captura como `Sin nombre`, se registra la misma anomalía para ese campo.
-- Si falta `colonia_id`, se conserva la regla 6: primero se intenta imputar la colonia por la calle o
-  por un vecino cercano; si no hay referencia, queda como "Sin colonia" y se marca.
+| Campo | Condición | Anomalía | Acción | Severidad |
+|---|---|---|---|---|
+| `numero_exterior` | Vacío, o capturado como `S/N`, `sin número` o `N/A` | `campo_faltante` | `marcado` | **informativo** |
+| `nombre_via` | Vacío o capturado como `Sin nombre` | `campo_faltante` | `marcado` | **informativo** |
+| `colonia_id` | Nulo (regla 6: se intenta imputar por calle o vecino) | `campo_faltante` | `imputado` / `marcado` | advertencia |
 
-El reporte nunca se elimina por estos faltantes: queda en `dss_reportes_limpios`, pero con
-`datos_suficientes = false`, por lo que no entra al ranking TOPSIS y aparece en la sección **Sin
-sustento** para revisión. Si además falta el análisis IA, ambas advertencias se conservan.
+El reporte nunca se elimina por estos faltantes y **conserva `datos_suficientes = true`**: estos datos
+no son criterios del TOPSIS, así que entra al ranking. Solo el análisis IA (regla 4) quita el sustento.
+
+**Severidad "informativo".** El número exterior y el nombre de vía sirven para localizar el bache en
+campo, pero no afectan el cálculo. Por eso sus anomalías:
+
+- no cuentan en `registros_con_advertencia`: un reporte cuenta ahí solo si tiene al menos una anomalía
+  de severidad `advertencia`;
+- aparecen separadas por campo en la gráfica "Anomalías por tipo" de la pestaña Calidad de datos y en
+  el comando (`campo_faltante · numero_exterior`, `· nombre_via`, `· colonia_id`);
+- se pueden filtrar con la severidad "Informativo" en la tabla de anomalías y por campo en la API
+  (`GET /api/dss/etl/anomalias?severidad=informativo&campo=numero_exterior`).
+
+La colonia faltante sigue como **advertencia**, porque afecta la concentración por colonia.
 
 ## Regla 6: colonia faltante
 
@@ -110,14 +121,14 @@ no compite en el top 5 y se reporta aparte.
 
 ## Ejemplo de salida real
 
-Ejecución sobre la base de demostración (17 reportes activos del `DemoDataSeeder`) más los 20
-reportes de `DatosSuciosSeeder`, con las 6 reglas:
+Ejecución sobre la base de demostración: reportes de `DemoDataSeeder`, reportes reales capturados en
+la app y los 20 simulados de `DatosSuciosSeeder`.
 
 ```text
 $ php artisan dss:etl
 Ejecutando ETL del módulo DSS…
 
-Ejecución #3 · 2026-11-19 17:19:13
+Ejecución #7 · 2026-11-29 17:47:00
 +---------------------------+--------+
 | Métrica                   | Valor  |
 +---------------------------+--------+
@@ -127,25 +138,37 @@ Ejecución #3 · 2026-11-19 17:19:13
 | Registros con advertencia | 12     |
 | Tasa de calidad           | 78.4 % |
 +---------------------------+--------+
-+------------------------+----------+
-| Tipo de anomalía       | Cantidad |
-+------------------------+----------+
-| duplicado              | 2        |
-| coordenada_fuera_rango | 4        |
-| tipo_via_faltante      | 2        |
-| sin_analisis_ia        | 2        |
-| fecha_invalida         | 4        |
-| campo_faltante         | 6        |
-+------------------------+----------+
++----------------------------------+----------+
+| Tipo de anomalía                 | Cantidad |
++----------------------------------+----------+
+| duplicado                        | 2        |
+| coordenada_fuera_rango           | 4        |
+| tipo_via_faltante                | 2        |
+| sin_analisis_ia                  | 2        |
+| fecha_invalida                   | 4        |
+| campo_faltante · numero_exterior | 29       |
+| campo_faltante · nombre_via      | 0        |
+| campo_faltante · colonia_id      | 6        |
++----------------------------------+----------+
++-------------+-----------+
+| Severidad   | Anomalías |
++-------------+-----------+
+| error       | 6         |
+| advertencia | 14        |
+| informativo | 29        |
++-------------+-----------+
 ```
 
 Lectura:
 - De 37 reportes leídos, 6 se descartaron (4 por coordenadas y 2 por fecha futura) y 2 se
   fusionaron como duplicados, así que se cargaron 29 (37 − 6 − 2).
-- Las 6 anomalías `campo_faltante` corresponden a reportes **reales** de la demo sin colonia. Ninguno
-  se pudo imputar: no tienen calle asociada y el reporte con colonia más cercano está a entre 258 m
-  y 1.2 km. Por eso quedaron marcados como "Sin colonia".
+- **Ninguno de los 29 cargados tiene número exterior** (la columna es nueva y los reportes anteriores
+  no lo capturaron). Son 29 anomalías **informativas**: no cuentan como advertencia ni quitan el
+  sustento.
+- **12 reportes con advertencia:** 6 sin colonia, 2 con tipo de vía imputado, 2 sin análisis IA
+  suficiente y 2 con fecha de resolución anterior al reporte. Las 14 anomalías de severidad
+  advertencia son esas 12 más los 2 duplicados fusionados, que no se cargan.
+- Las 6 anomalías de colonia corresponden a reportes **reales** de la demo. Ninguno se pudo imputar:
+  no tienen calle asociada y el reporte con colonia más cercano está a entre 258 m y 1.2 km. Por eso
+  quedaron como "Sin colonia".
 - Las demás anomalías provienen de los datos simulados (`SIM-`).
-
-Los conteos pueden variar si la base contiene reportes ciudadanos sin número exterior, nombre de vía
-o colonia; esos casos se contabilizan como `campo_faltante` sin descartarse.
