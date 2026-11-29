@@ -57,6 +57,8 @@ class EtlServiceTest extends TestCase
             'municipio_id' => $this->municipioId,
             'colonia_id' => $this->coloniaId,
             'tipo_via' => 'calle_secundaria',
+            // Ubicación completa por defecto para que cada test vea solo la anomalía de la regla
+            // que prueba (sin esto, cada reporte sumaría una anomalía de numero_exterior).
             'nombre_via' => 'Calle de prueba',
             'numero_exterior' => '100',
             // Cada reporte a ~550 m del anterior para no generar duplicados accidentales
@@ -254,7 +256,8 @@ class EtlServiceTest extends TestCase
             $this->assertSame('campo_faltante', $anomalia->tipo_anomalia);
             $this->assertSame('marcado', $anomalia->accion_tomada);
             $this->assertSame('advertencia', $anomalia->severidad);
-            $this->assertFalse($this->limpioDe($id)->datos_suficientes);
+            // Ubicación incompleta no quita el sustento: el reporte entra al TOPSIS
+            $this->assertTrue($this->limpioDe($id)->datos_suficientes);
         }
     }
 

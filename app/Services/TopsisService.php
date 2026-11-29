@@ -286,7 +286,7 @@ public function escenarioActual(): string
 
         $motivos = DssEtlAnomalia::where('ejecucion_id', $this->ejecucionEtl->id)
             ->whereIn('reporte_id', $reportes->pluck('id'))
-            ->whereIn('tipo_anomalia', ['sin_analisis_ia', 'campo_faltante'])
+            ->where('tipo_anomalia', 'sin_analisis_ia') // único motivo de datos_suficientes = false
             ->get()
             ->groupBy('reporte_id');
 

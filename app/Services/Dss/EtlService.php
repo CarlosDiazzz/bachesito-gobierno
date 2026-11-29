@@ -166,14 +166,16 @@ class EtlService
                 $conAdvertencia++;
             }
 
-            $ubicacionIncompleta = count($anomaliasUbicacion) > 0 || $r->colonia_id === null;
-
+            // Solo el análisis IA determina si hay sustento para el TOPSIS: es la fuente de la
+            // severidad. Número exterior, nombre de vía y colonia faltantes no son criterios del
+            // modelo; quedan como anomalía "marcado" para revisión, pero el reporte se prioriza.
+            // La colonia imputada (regla 6) cuenta como suficiente.
             $limpios[$r->id] = [
                 'reporte' => $r,
                 'tipo_via' => $tipoVia,
                 'colonia_id' => $coloniaId,
                 'num_reportes_fusionados' => 1 + ($fusionados[$r->id] ?? 0),
-                'datos_suficientes' => $anomaliaIa === null && ! $ubicacionIncompleta,
+                'datos_suficientes' => $anomaliaIa === null,
             ];
         }
 
@@ -353,8 +355,9 @@ class EtlService
     }
 
     /**
-     * Marca la ubicación incompleta sin descartar el reporte. Estos campos
-     * son necesarios para identificar y revisar el bache antes de priorizarlo.
+     * Marca la ubicación incompleta sin descartar el reporte. Estos campos sirven
+     * para localizar el bache en campo, pero no son criterios del TOPSIS: el
+     * reporte sigue con datos_suficientes = true y entra al ranking.
      * La colonia se marca en imputarColonia(), que conserva la lógica de
      * imputación y deja el motivo exacto (imputado o sin referencia).
      */
@@ -369,7 +372,7 @@ class EtlService
                 'numero_exterior',
                 $r->numero_exterior,
                 'marcado',
-                'Falta el número exterior de la calle: el reporte se conserva, pero queda en datos faltantes para revisión.',
+                'Falta el número exterior de la calle: el reporte se conserva y se prioriza; queda marcado para completar la ubicación.',
                 'advertencia'
             );
         }
@@ -381,7 +384,7 @@ class EtlService
                 'nombre_via',
                 $r->nombre_via,
                 'marcado',
-                'Falta el nombre de la calle o avenida: el reporte se conserva, pero queda en datos faltantes para revisión.',
+                'Falta el nombre de la calle o avenida: el reporte se conserva y se prioriza; queda marcado para completar la ubicación.',
                 'advertencia'
             );
         }

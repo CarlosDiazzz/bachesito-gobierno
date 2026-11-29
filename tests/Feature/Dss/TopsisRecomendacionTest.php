@@ -53,10 +53,7 @@ class TopsisRecomendacionTest extends TestCase
             'folio' => sprintf('TEST-%04d', $this->consecutivo),
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
-            'colonia_id' => $this->coloniaId,
             'tipo_via' => 'calle_secundaria',
-            'nombre_via' => 'Calle de prueba',
-            'numero_exterior' => '100',
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
@@ -145,6 +142,35 @@ class TopsisRecomendacionTest extends TestCase
         $this->assertSame('dss_reportes_limpios', $topsis->fuente()['fuente']);
         $this->assertEqualsCanonicalizing(['TEST-0001', 'TEST-0004'], $folios);
         $this->assertSame(2, $this->porFolio($topsis->rankear())['TEST-0004']['num_reportes_fusionados']);
+    }
+
+    public function test_reporte_realista_con_ubicacion_incompleta_entra_al_ranking(): void
+    {
+        // Vecino con colonia original, a ~100 m
+        $this->crearReporte([
+            'colonia_id' => $this->coloniaId, 'nombre_via' => 'Calle Morelos', 'numero_exterior' => '210',
+            'latitud' => 17.0700, 'longitud' => -96.7200,
+        ]);
+        // Como llegan los reportes ciudadanos reales: sin número exterior y sin colonia original
+        $realista = $this->crearReporte([
+            'colonia_id' => null, 'nombre_via' => 'Calle Morelos', 'numero_exterior' => null,
+            'latitud' => 17.0709, 'longitud' => -96.7200,
+        ]);
+
+        app(EtlService::class)->ejecutar();
+        $topsis = app(TopsisService::class);
+        $ranking = $this->porFolio($topsis->rankear());
+        $folio = DB::table('reportes')->where('id', $realista)->value('folio');
+
+        $this->assertArrayHasKey($folio, $ranking, 'El reporte con ubicación incompleta debe priorizarse');
+        $this->assertSame([], $topsis->sinSustento());
+        $this->assertSame('Centro Histórico', $ranking[$folio]['colonia_dss']);
+        $this->assertTrue($ranking[$folio]['colonia_imputada']);
+
+        // Las anomalías de ubicación quedan registradas como "marcado"/"imputado"
+        $anomalias = DB::table('dss_etl_anomalias')->where('reporte_id', $realista)->pluck('accion_tomada', 'campo');
+        $this->assertSame('marcado', $anomalias['numero_exterior']);
+        $this->assertSame('imputado', $anomalias['colonia_id']);
     }
 
     public function test_datos_insuficientes_van_a_sin_sustento_con_motivo(): void

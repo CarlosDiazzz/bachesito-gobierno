@@ -65,8 +65,6 @@ class IndicadoresTest extends TestCase
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
             'tipo_via' => 'calle_secundaria',
-            'nombre_via' => 'Calle de prueba',
-            'numero_exterior' => '100',
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
