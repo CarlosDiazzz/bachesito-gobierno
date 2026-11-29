@@ -20,10 +20,16 @@ use Illuminate\Support\Facades\DB;
  */
 class DatosSuciosSeeder extends Seeder
 {
+    /** Fecha de SIM-0017: siempre en el futuro, para que la regla 5a la descarte en cualquier fecha de ejecución. */
+    private const FECHA_FUTURA_FIJA = '2099-01-01 00:00:00';
+
+    private const DESC_SIM_0017 = 'Fecha de reporte en el futuro (fija: 2099-01-01).';
+
     public function run(): void
     {
         if (DB::table('reportes')->where('folio', 'like', 'SIM-%')->exists()) {
-            $this->command?->warn('Los reportes SIM- ya existen; no se insertó nada.');
+            $this->actualizarFechaFutura();
+            $this->command?->warn('Los reportes SIM- ya existen; no se insertó nada (solo se actualizó la fecha fija de SIM-0017).');
 
             return;
         }
@@ -75,7 +81,8 @@ class DatosSuciosSeeder extends Seeder
             ['0016', 'Análisis IA con confianza baja (30).', $centro, null, 'calle_secundaria', 17.0580, -96.7270, -11, null, 30, 'baja'],
 
             // ── Regla 5a: fecha de reporte en el futuro ───────────────────────
-            ['0017', 'Fecha de reporte en el futuro (+3 días).', $centro, null, 'calle_secundaria', 17.0410, -96.7300, 3, null, 80, 'media'],
+            // Fecha futura fija: con "+N días" dejaba de ser futura con el paso del tiempo y ya no se descartaba.
+            ['0017', self::DESC_SIM_0017, $centro, null, 'calle_secundaria', 17.0410, -96.7300, self::FECHA_FUTURA_FIJA, null, 80, 'media'],
             ['0018', 'Fecha de reporte en el futuro (+30 días).', $reforma, null, 'avenida_principal', 17.0430, -96.7330, 30, null, 80, 'alta'],
 
             // ── Regla 5b: resolución anterior al reporte ──────────────────────
@@ -85,7 +92,7 @@ class DatosSuciosSeeder extends Seeder
 
         DB::transaction(function () use ($reportes, $municipioId, $ciudadanoId, $hoy) {
             foreach ($reportes as [$sufijo, $desc, $coloniaId, $calleId, $tipoVia, $lat, $lng, $dias, $diasRes, $conf, $sev]) {
-                $fecha = $hoy->copy()->addDays($dias);
+                $fecha = is_string($dias) ? Carbon::parse($dias) : $hoy->copy()->addDays($dias);
 
                 $id = DB::table('reportes')->insertGetId([
                     'folio' => "SIM-{$sufijo}",
@@ -125,5 +132,14 @@ class DatosSuciosSeeder extends Seeder
         });
 
         $this->command?->info(count($reportes).' reportes simulados (SIM-) insertados.');
+    }
+
+    /** Corrige el registro SIM-0017 ya existente (sin duplicarlo) a la fecha futura fija. */
+    private function actualizarFechaFutura(): void
+    {
+        DB::table('reportes')->where('folio', 'SIM-0017')->update([
+            'fecha_reporte' => self::FECHA_FUTURA_FIJA,
+            'descripcion' => '[DATO SIMULADO] '.self::DESC_SIM_0017,
+        ]);
     }
 }
