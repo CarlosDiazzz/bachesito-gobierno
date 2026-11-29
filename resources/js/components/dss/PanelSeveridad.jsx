@@ -24,7 +24,8 @@ export default function PanelSeveridad({ onCerrar }) {
   }, [onCerrar])
 
   return (
-    <div onClick={onCerrar} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}>
+    // Mismo z-index y posicionamiento que PanelExplicacion: por encima del header (TopBar, zIndex 2000)
+    <div onClick={onCerrar} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', zIndex: 2100, display: 'flex', justifyContent: 'flex-end' }}>
       <aside onClick={e => e.stopPropagation()} role="dialog" aria-label="Cómo se clasifica la severidad" style={{
         width: 'min(560px, 100%)', height: '100%', overflowY: 'auto', background: 'var(--surface)',
         boxShadow: '-8px 0 24px rgba(0,0,0,0.15)', padding: '20px 18px',
