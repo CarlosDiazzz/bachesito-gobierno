@@ -10,6 +10,7 @@ use App\Services\Dss\EtlService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): pruebas de las reglas de limpieza del ETL.
@@ -243,22 +244,56 @@ class EtlServiceTest extends TestCase
         $e = $this->ejecutar();
 
         $this->assertSame(3, $e->registros_cargados);
-        $this->assertSame(3, $e->registros_con_advertencia);
+        // Solo la colonia faltante es advertencia; número exterior y nombre de vía son informativos
+        $this->assertSame(1, $e->registros_con_advertencia);
 
         foreach ([
-            $sinNumero => 'numero_exterior',
-            $sinNombre => 'nombre_via',
-            $sinColonia => 'colonia_id',
-        ] as $id => $campo) {
+            $sinNumero => ['numero_exterior', 'informativo'],
+            $sinNombre => ['nombre_via', 'informativo'],
+            $sinColonia => ['colonia_id', 'advertencia'],
+        ] as $id => [$campo, $severidad]) {
             $anomalia = $this->anomaliasDe($id)->firstWhere('campo', $campo);
 
             $this->assertNotNull($anomalia);
             $this->assertSame('campo_faltante', $anomalia->tipo_anomalia);
             $this->assertSame('marcado', $anomalia->accion_tomada);
-            $this->assertSame('advertencia', $anomalia->severidad);
+            $this->assertSame($severidad, $anomalia->severidad, $campo);
             // Ubicación incompleta no quita el sustento: el reporte entra al TOPSIS
             $this->assertTrue($this->limpioDe($id)->datos_suficientes);
         }
+
+        $this->assertSame(['numero_exterior' => 1, 'nombre_via' => 1, 'colonia_id' => 1], $e->conteoCampoFaltantePorCampo());
+        $this->assertSame(['error' => 0, 'advertencia' => 1, 'informativo' => 2], $e->conteoPorSeveridad());
+    }
+
+    public function test_reporte_con_informativo_y_advertencia_cuenta_una_vez_como_advertencia(): void
+    {
+        $this->crearReporte(['numero_exterior' => null]);                       // solo informativo
+        $this->crearReporte(['numero_exterior' => null, 'tipo_via' => null]);  // informativo + advertencia
+
+        $e = $this->ejecutar();
+
+        $this->assertSame(2, $e->registros_cargados);
+        $this->assertSame(1, $e->registros_con_advertencia);
+    }
+
+    public function test_api_filtra_anomalias_por_severidad_informativo_y_por_campo(): void
+    {
+        $this->crearReporte(['numero_exterior' => null]);
+        $this->crearReporte(['colonia_id' => null]);
+        $e = $this->ejecutar();
+        Sanctum::actingAs(User::find($this->userId));
+
+        $info = $this->getJson("/api/dss/etl/anomalias?ejecucion_id={$e->id}&severidad=informativo")->assertOk();
+        $this->assertSame(['numero_exterior'], array_column($info->json('data'), 'campo'));
+
+        $colonia = $this->getJson("/api/dss/etl/anomalias?ejecucion_id={$e->id}&tipo=campo_faltante&campo=colonia_id")->assertOk();
+        $this->assertSame(['colonia_id'], array_column($colonia->json('data'), 'campo'));
+
+        $resumen = $this->getJson('/api/dss/etl/ultima')->assertOk();
+        $this->assertSame(1, $resumen->json('ejecucion.campo_faltante_por_campo.numero_exterior'));
+        $this->assertSame(1, $resumen->json('ejecucion.anomalias_por_severidad.informativo'));
+        $this->assertSame(1, $resumen->json('ejecucion.registros_con_advertencia'));
     }
 
     // ── Regla 5: fechas ───────────────────────────────────────────────────────

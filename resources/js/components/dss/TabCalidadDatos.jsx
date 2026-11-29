@@ -22,6 +22,14 @@ const ACCION_CFG = {
 const SEV_CFG = {
   error:       { label:'Error',       color:'#9D2449' },
   advertencia: { label:'Advertencia', color:'#B7791F' },
+  informativo: { label:'Informativo', color:'#2B6CB0' },
+}
+
+// "Campo faltante" se separa por campo; número exterior y nombre de vía son informativos
+const CAMPO_FALTANTE_LABEL = {
+  numero_exterior: { label:'Campo faltante · número exterior', severidad:'informativo' },
+  nombre_via:      { label:'Campo faltante · nombre de vía',   severidad:'informativo' },
+  colonia_id:      { label:'Campo faltante · colonia',         severidad:'advertencia' },
 }
 
 const selectStyle = {
@@ -50,6 +58,7 @@ export default function TabCalidadDatos() {
   const [pagina,     setPagina]     = useState(1)
   const [filtroTipo, setFiltroTipo] = useState('')
   const [filtroSev,  setFiltroSev]  = useState('')
+  const [filtroCampo, setFiltroCampo] = useState('')
   const [cargandoTabla, setCargandoTabla] = useState(false)
 
   const cargarUltima = useCallback(async () => {
@@ -72,6 +81,7 @@ export default function TabCalidadDatos() {
       const params = new URLSearchParams({ ejecucion_id: ejecucion.id, page: pagina })
       if (filtroTipo) params.set('tipo', filtroTipo)
       if (filtroSev)  params.set('severidad', filtroSev)
+      if (filtroCampo) params.set('campo', filtroCampo)
       const data = await api.get(`/api/dss/etl/anomalias?${params}`)
       setAnomalias(data.data ?? [])
       setPaginacion({ actual: data.current_page, ultima: data.last_page, total: data.total })
@@ -80,7 +90,7 @@ export default function TabCalidadDatos() {
     } finally {
       setCargandoTabla(false)
     }
-  }, [ejecucion, pagina, filtroTipo, filtroSev])
+  }, [ejecucion, pagina, filtroTipo, filtroSev, filtroCampo])
 
   useEffect(() => { cargarUltima() }, [cargarUltima])
   useEffect(() => { cargarAnomalias() }, [cargarAnomalias])
@@ -139,7 +149,25 @@ export default function TabCalidadDatos() {
   )
 
   const conteo = ejecucion.anomalias_por_tipo ?? {}
-  const maxConteo = Math.max(...Object.values(conteo), 1)
+  const porCampo = ejecucion.campo_faltante_por_campo ?? {}
+  // Filas de la gráfica: cada tipo, salvo campo_faltante, que se desglosa por campo
+  const filasConteo = Object.entries(TIPO_LABEL).flatMap(([tipo, label]) => {
+    if (tipo !== 'campo_faltante' || !ejecucion.campo_faltante_por_campo) {
+      return [{ clave: tipo, tipo, campo: '', label, val: conteo[tipo] ?? 0 }]
+    }
+    return Object.entries(porCampo).map(([campo, val]) => ({
+      clave: `${tipo}:${campo}`, tipo, campo, val,
+      label: CAMPO_FALTANTE_LABEL[campo]?.label ?? `Campo faltante · ${campo}`,
+      severidad: CAMPO_FALTANTE_LABEL[campo]?.severidad,
+    }))
+  })
+  const maxConteo = Math.max(...filasConteo.map(f => f.val), 1)
+  const filtrarPor = (tipo, campo) => {
+    const activo = filtroTipo === tipo && filtroCampo === campo
+    setFiltroTipo(activo ? '' : tipo)
+    setFiltroCampo(activo ? '' : campo)
+    setPagina(1)
+  }
   const tasa = ejecucion.tasa_calidad
   const colorTasa = tasa === null ? 'var(--text-muted)' : tasa >= 85 ? '#276749' : tasa >= 60 ? '#B7791F' : '#9D2449'
 
@@ -205,22 +233,31 @@ export default function TabCalidadDatos() {
       <div style={{ background:'var(--surface)', border:'1px solid var(--border)', borderRadius:12, padding:18 }}>
         <h3 style={{ margin:'0 0 14px', fontSize:13, fontWeight:900, color:'var(--text-primary)' }}>Anomalías por tipo</h3>
         <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-          {Object.entries(TIPO_LABEL).map(([tipo, label]) => {
-            const val = conteo[tipo] ?? 0
+          {filasConteo.map(({ clave, tipo, campo, label, val, severidad }) => {
+            const activo = filtroTipo === tipo && filtroCampo === campo
+            const color = severidad === 'informativo' ? SEV_CFG.informativo.color : 'var(--primary)'
             return (
-              <button key={tipo} type="button"
-                onClick={() => { setFiltroTipo(filtroTipo === tipo ? '' : tipo); setPagina(1) }}
+              <button key={clave} type="button"
+                onClick={() => filtrarPor(tipo, campo)}
                 style={{ display:'flex', alignItems:'center', gap:10, background:'none', border:'none', padding:0, cursor:'pointer', textAlign:'left' }}>
-                <span style={{ fontSize:11, fontWeight:700, minWidth:190,
-                  color: filtroTipo === tipo ? 'var(--primary)' : 'var(--text-secondary)' }}>{label}</span>
+                <span style={{ fontSize:11, fontWeight:700, minWidth:230,
+                  color: activo ? 'var(--primary)' : 'var(--text-secondary)' }}>
+                  {label}
+                  {severidad === 'informativo' && (
+                    <span style={{ marginLeft:6, fontSize:9, fontWeight:800, color:SEV_CFG.informativo.color, textTransform:'uppercase' }}>informativo</span>
+                  )}
+                </span>
                 <div style={{ flex:1, height:6, background:'#F1F5F9', borderRadius:99, overflow:'hidden' }}>
-                  <div style={{ width:`${(val / maxConteo) * 100}%`, height:'100%', background:'var(--primary)', borderRadius:99, transition:'width 0.6s' }} />
+                  <div style={{ width:`${(val / maxConteo) * 100}%`, height:'100%', background:color, borderRadius:99, transition:'width 0.6s' }} />
                 </div>
                 <span style={{ fontSize:13, fontWeight:900, color:'var(--text-primary)', minWidth:28, textAlign:'right' }}>{val}</span>
               </button>
             )
           })}
         </div>
+        <p style={{ margin:'10px 0 0', fontSize:10, color:'var(--text-muted)' }}>
+          Las anomalías informativas (número exterior y nombre de vía faltantes) no afectan el cálculo ni cuentan en «Con advertencia».
+        </p>
       </div>
 
       {/* Tabla de anomalías: la tarjeta nunca se desborda; la tabla tiene su propio scroll horizontal */}
@@ -232,7 +269,7 @@ export default function TabCalidadDatos() {
           <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
             <label style={labelStyle}>
               Tipo
-              <select value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setPagina(1) }} style={selectStyle}>
+              <select value={filtroTipo} onChange={e => { setFiltroTipo(e.target.value); setFiltroCampo(''); setPagina(1) }} style={selectStyle}>
                 <option value="">Todos</option>
                 {Object.entries(TIPO_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
@@ -243,14 +280,21 @@ export default function TabCalidadDatos() {
                 <option value="">Todas</option>
                 <option value="error">Error</option>
                 <option value="advertencia">Advertencia</option>
+                <option value="informativo">Informativo</option>
               </select>
             </label>
+            {filtroCampo && (
+              <button type="button" onClick={() => { setFiltroCampo(''); setPagina(1) }} title="Quitar el filtro por campo"
+                style={{ ...selectStyle, alignSelf:'flex-end', cursor:'pointer', fontWeight:700 }}>
+                Campo: {filtroCampo} ✕
+              </button>
+            )}
           </div>
         </div>
 
         {anomalias.length === 0 && !cargandoTabla ? (
           <p style={{ textAlign:'center', padding:'30px 0', color:'var(--text-muted)', fontWeight:700, margin:0 }}>
-            {filtroTipo || filtroSev ? 'No hay anomalías con esos filtros' : '✅ Esta ejecución no registró anomalías'}
+            {filtroTipo || filtroSev || filtroCampo ? 'No hay anomalías con esos filtros' : '✅ Esta ejecución no registró anomalías'}
           </p>
         ) : (
           <div style={{ width:'100%', maxWidth:'100%', overflowX:'auto', WebkitOverflowScrolling:'touch', opacity: cargandoTabla ? 0.5 : 1 }}>

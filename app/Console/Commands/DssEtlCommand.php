@@ -37,10 +37,25 @@ class DssEtlCommand extends Command
             ['Tasa de calidad', $tasa === null ? '—' : "{$tasa} %"],
         ]);
 
+        // campo_faltante se desglosa por campo: número exterior y nombre de vía son informativos
+        $filas = [];
+        foreach ($ejecucion->conteoPorTipo() as $tipo => $total) {
+            if ($tipo !== 'campo_faltante') {
+                $filas[] = [$tipo, $total];
+
+                continue;
+            }
+            foreach ($ejecucion->conteoCampoFaltantePorCampo() as $campo => $n) {
+                $filas[] = ["campo_faltante · {$campo}", $n];
+            }
+        }
+
+        $this->table(['Tipo de anomalía', 'Cantidad'], $filas);
+
         $this->table(
-            ['Tipo de anomalía', 'Cantidad'],
-            collect($ejecucion->conteoPorTipo())
-                ->map(fn ($total, $tipo) => [$tipo, $total])
+            ['Severidad', 'Anomalías'],
+            collect($ejecucion->conteoPorSeveridad())
+                ->map(fn ($total, $sev) => [$sev, $total])
                 ->values()
                 ->all()
         );

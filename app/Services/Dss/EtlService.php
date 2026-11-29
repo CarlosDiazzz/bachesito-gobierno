@@ -41,6 +41,12 @@ class EtlService
     /** Regla 6: radio (m) para imputar la colonia del reporte limpio más cercano. */
     public const RADIO_IMPUTACION_COLONIA_M = 200;
 
+    /**
+     * Severidad de las anomalías que no afectan el cálculo ni el sustento (número exterior y nombre
+     * de vía faltantes). No cuentan en registros_con_advertencia.
+     */
+    public const SEVERIDAD_INFORMATIVO = 'informativo';
+
     /** Radio (m) para calcular la densidad de la zona (mismo valor que TopsisService). */
     public const RADIO_DENSIDAD_M = 200;
 
@@ -162,7 +168,8 @@ class EtlService
             );
             array_push($anomalias, ...$propias);
 
-            if (count($propias) > 0) {
+            // Las anomalías "informativo" (número exterior y nombre de vía) no cuentan como advertencia
+            if (collect($propias)->contains(fn ($a) => $a['severidad'] !== self::SEVERIDAD_INFORMATIVO)) {
                 $conAdvertencia++;
             }
 
@@ -373,7 +380,7 @@ class EtlService
                 $r->numero_exterior,
                 'marcado',
                 'Falta el número exterior de la calle: el reporte se conserva y se prioriza; queda marcado para completar la ubicación.',
-                'advertencia'
+                self::SEVERIDAD_INFORMATIVO
             );
         }
 
@@ -385,7 +392,7 @@ class EtlService
                 $r->nombre_via,
                 'marcado',
                 'Falta el nombre de la calle o avenida: el reporte se conserva y se prioriza; queda marcado para completar la ubicación.',
-                'advertencia'
+                self::SEVERIDAD_INFORMATIVO
             );
         }
 
