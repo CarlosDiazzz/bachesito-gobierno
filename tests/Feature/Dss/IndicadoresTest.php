@@ -278,6 +278,22 @@ class IndicadoresTest extends TestCase
         $this->assertSame(0, $c['detalle']['sin_colonia']['pendientes']);
     }
 
+    public function test_concentracion_con_una_sola_colonia_usa_singular(): void
+    {
+        $this->crearEjecucion(3, 3);
+        $this->crearLimpio('Centro', 10, 0.5);
+        $this->crearLimpio('Centro', 20, 0.5);
+        $this->crearLimpio(null, 30, 0.5);
+
+        $c = $this->calcular(3000)['indicadores']['concentracion_colonias'];
+
+        $this->assertSame(
+            'Centro es la colonia principal: concentra el 66.7 % de los pendientes. 1 reporte sin colonia asignada (33.3 %).',
+            $c['interpretacion']
+        );
+        $this->assertStringNotContainsString('colonias principales', $c['interpretacion']);
+    }
+
     public function test_tasa_de_calidad_de_la_ejecucion_usada(): void
     {
         $this->crearDatosConocidos();
