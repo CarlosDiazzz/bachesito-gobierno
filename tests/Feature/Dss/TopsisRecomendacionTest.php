@@ -228,27 +228,28 @@ class TopsisRecomendacionTest extends TestCase
 
         $this->assertSame(3, $r['meta']['num_recomendados']);
         $this->assertSame(0, $r['meta']['num_en_espera']);
-        $this->assertEqualsWithDelta(1693.27 + 1446.64 + 1298.65, $r['meta']['costo_recomendados'], 0.01);
-        $this->assertEqualsWithDelta(1_000_000 - 4438.56, $r['meta']['saldo_restante'], 0.01);
+        // Costo = área × 493.27 (costo fijo 0): B1 1.0 m², B2 0.5 m² supuesta, B3 0.2 m²
+        $this->assertEqualsWithDelta(493.27 + 246.64 + 98.65, $r['meta']['costo_recomendados'], 0.01);
+        $this->assertEqualsWithDelta(1_000_000 - 838.56, $r['meta']['saldo_restante'], 0.01);
     }
 
     public function test_greedy_salta_el_caro_y_toma_uno_posterior_mas_barato(): void
     {
         $this->crearEjemploManual();
 
-        // Orden equilibrado: B1 ($1,693.27), B2 ($1,446.64, área supuesta), B3 ($1,298.65)
-        $r = $this->recomendar(3000);
+        // Orden equilibrado: B1 ($493.27), B2 ($246.64, área supuesta), B3 ($98.65)
+        $r = $this->recomendar(600);
         $f = $this->porFolio($r['ranking']);
 
         $this->assertSame(['B1', 'B2', 'B3'], array_column($r['ranking'], 'folio'));
         $this->assertSame('recomendado', $f['B1']['decision']);
-        $this->assertSame('en_espera', $f['B2']['decision']);    // 1,446.64 > saldo 1,306.73
-        $this->assertSame('recomendado', $f['B3']['decision']);  // 1,298.65 ≤ saldo 1,306.73
+        $this->assertSame('en_espera', $f['B2']['decision']);    // 246.64 > saldo 106.73
+        $this->assertSame('recomendado', $f['B3']['decision']);  // 98.65 ≤ saldo 106.73
         $this->assertTrue($f['B2']['costo_detalle']['area_supuesta']);
         $this->assertEqualsWithDelta(8.08, $r['meta']['saldo_restante'], 0.01);
         $this->assertStringStartsWith('Recomendado: posición 3 de 3', $f['B3']['explicacion']['frase']);
         $this->assertSame(
-            'Recomendado: posición 3 de 3, destaca en tipo de vía; costo $1,298.65, entra con saldo de $8.08.',
+            'Recomendado: posición 3 de 3, destaca en tipo de vía; costo $98.65, entra con saldo de $8.08.',
             $f['B3']['explicacion']['frase']
         );
         $this->assertStringStartsWith('En espera: posición 2 de 3', $f['B2']['explicacion']['frase']);
@@ -266,7 +267,7 @@ class TopsisRecomendacionTest extends TestCase
         // Con una sola alternativa ambos ideales coinciden con ella: D+ = D- = 0 y la fórmula devuelve 0.
         $this->assertSame(0.0, (float) $fila['topsis_score']);
         $this->assertSame('recomendado', $fila['decision']);
-        $this->assertEqualsWithDelta(1446.64, $fila['costo_estimado'], 0.01);
+        $this->assertEqualsWithDelta(246.64, $fila['costo_estimado'], 0.01);   // 0.5 m² × 493.27
     }
 
     public function test_sin_presupuesto_del_mes_avisa_y_no_decide(): void
@@ -288,7 +289,7 @@ class TopsisRecomendacionTest extends TestCase
             'nombre' => 'Municipio', 'clave' => 'MUN-TEST', 'tipo' => 'municipio',
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        foreach (['asignado' => 5000, 'ejercido' => 1000, 'comprometido' => 500] as $tipo => $monto) {
+        foreach (['asignado' => 1000, 'ejercido' => 200, 'comprometido' => 100] as $tipo => $monto) {
             DB::table('presupuestos')->insert([
                 'dependencia_id' => $depId, 'municipio_id' => $this->municipioId,
                 'anio' => now()->year, 'mes' => now()->month, 'concepto' => 'Test',
@@ -300,8 +301,8 @@ class TopsisRecomendacionTest extends TestCase
         $r = $this->recomendar(null);
 
         $this->assertSame('presupuestos_mes', $r['meta']['presupuesto_origen']);
-        $this->assertEqualsWithDelta(3500, $r['meta']['presupuesto'], 0.01);
-        $this->assertSame(2, $r['meta']['num_recomendados']); // B1 1,693.27 + B2 1,446.64 = 3,139.91
+        $this->assertEqualsWithDelta(700, $r['meta']['presupuesto'], 0.01);   // 1,000 − 200 − 100
+        $this->assertSame(2, $r['meta']['num_recomendados']); // B1 493.27 + B3 98.65; B2 246.64 no cabe en 206.73
     }
 
     // ── Reproducibilidad y ejemplo manual ─────────────────────────────────────
@@ -442,7 +443,7 @@ class TopsisRecomendacionTest extends TestCase
         $this->crearEjemploManual();
         Sanctum::actingAs(User::find($this->userId));
 
-        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&presupuesto=3000')->assertOk();
+        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&presupuesto=600')->assertOk();
 
         $res->assertJsonStructure([
             'ranking' => [['id', 'folio', 'topsis_score', 'rank', 'criterios', 'd_mejor', 'd_peor',
