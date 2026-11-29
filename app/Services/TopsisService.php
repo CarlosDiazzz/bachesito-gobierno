@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Colonia;
 use App\Models\DssEtlAnomalia;
 use App\Models\DssEtlEjecucion;
 use App\Models\DssReporteLimpio;
@@ -129,11 +130,14 @@ public function escenarioActual(): string
             'fotos',
         ])->whereIn('estado', $this->estadosActivos);
 
-        $this->aplicarFiltros($query, $filtros);
-
         // Módulo DSS: si hay una ejecución ETL completada, se decide sobre los datos limpios.
+        // Orden: ETL → excluidos (descartados, fusionados) → filtros → sin sustento → TOPSIS.
         $this->ejecucionEtl = DssEtlEjecucion::where('estado', 'completado')->latest('id')->first();
         $this->sinSustento  = [];
+        $this->totalConSustento = $this->contarConSustento();
+
+        // Con ETL, los filtros usan los valores del ETL (colonia imputada y días de la ejecución)
+        $this->aplicarFiltros($query, $filtros, $this->ejecucionEtl?->id);
 
         if ($this->ejecucionEtl) {
             $limpios = DssReporteLimpio::with('colonia:id,nombre')
@@ -195,18 +199,33 @@ public function escenarioActual(): string
 
     // ── Filtros para el análisis ──────────────────────────────────────────────
 
-    private function aplicarFiltros($query, array $filtros): void
+    /**
+     * Filtros de la pantalla. Con $ejecucionId (datos del ETL), colonia y días mínimos
+     * usan los valores de dss_reportes_limpios: la colonia imputada por el ETL y los
+     * días calculados en esa ejecución, que son los mismos que ve el usuario en el ranking.
+     */
+    private function aplicarFiltros($query, array $filtros, ?int $ejecucionId = null): void
     {
+        $limpios = fn () => DssReporteLimpio::query()
+            ->select('dss_reportes_limpios.reporte_id')
+            ->where('dss_reportes_limpios.ejecucion_id', $ejecucionId);
+
         if (!empty($filtros['colonia_id'])) {
-            $query->where('colonia_id', (int) $filtros['colonia_id']);
+            $ejecucionId
+                ? $query->whereIn('id', $limpios()->where('colonia_id', (int) $filtros['colonia_id']))
+                : $query->where('colonia_id', (int) $filtros['colonia_id']);
         }
 
         if (!empty($filtros['colonia'])) {
             $nombreColonia = trim($filtros['colonia']);
 
-            $query->whereHas('colonia', function ($subquery) use ($nombreColonia) {
-                $subquery->where('nombre', 'like', "%{$nombreColonia}%");
-            });
+            $ejecucionId
+                ? $query->whereIn('id', $limpios()
+                    ->join('colonias', 'colonias.id', '=', 'dss_reportes_limpios.colonia_id')
+                    ->where('colonias.nombre', 'like', "%{$nombreColonia}%"))
+                : $query->whereHas('colonia', function ($subquery) use ($nombreColonia) {
+                    $subquery->where('nombre', 'like', "%{$nombreColonia}%");
+                });
         }
 
         if (!empty($filtros['estado'])) {
@@ -227,24 +246,34 @@ public function escenarioActual(): string
             && $filtros['dias_min'] !== ''
             && (int) $filtros['dias_min'] > 0
         ) {
-            $query->where(
-                'fecha_reporte',
-                '<=',
-                now()->subDays((int) $filtros['dias_min'])
-            );
+            $ejecucionId
+                ? $query->whereIn('id', $limpios()->where('dias_pendiente', '>=', (int) $filtros['dias_min']))
+                : $query->where(
+                    'fecha_reporte',
+                    '<=',
+                    now()->subDays((int) $filtros['dias_min'])
+                );
         }
 
         if (!empty($filtros['buscar'])) {
             $buscar = trim($filtros['buscar']);
 
-            $query->where(function ($subquery) use ($buscar) {
+            $query->where(function ($subquery) use ($buscar, $ejecucionId, $limpios) {
                 $subquery
                     ->where('folio', 'like', "%{$buscar}%")
                     ->orWhere('nombre_via', 'like', "%{$buscar}%")
+                    ->orWhere('numero_exterior', 'like', "%{$buscar}%")
                     ->orWhere('direccion_aproximada', 'like', "%{$buscar}%")
                     ->orWhereHas('colonia', function ($colonia) use ($buscar) {
                         $colonia->where('nombre', 'like', "%{$buscar}%");
                     });
+
+                if ($ejecucionId) {
+                    // Colonia imputada por el ETL
+                    $subquery->orWhereIn('id', $limpios()
+                        ->join('colonias', 'colonias.id', '=', 'dss_reportes_limpios.colonia_id')
+                        ->where('colonias.nombre', 'like', "%{$buscar}%"));
+                }
             });
         }
     }
@@ -318,6 +347,44 @@ public function escenarioActual(): string
     public function sinSustento(): array
     {
         return $this->sinSustento;
+    }
+
+    private ?int $totalConSustento = null;
+
+    /** Reportes que entrarían al TOPSIS sin filtros (con sustento y activos). Para "Mostrando N de M". */
+    public function totalConSustento(): ?int
+    {
+        return $this->totalConSustento;
+    }
+
+    private function contarConSustento(): int
+    {
+        $activos = Reporte::whereIn('estado', $this->estadosActivos);
+
+        if (!$this->ejecucionEtl) {
+            return $activos->count();
+        }
+
+        return $activos->whereIn('id', DssReporteLimpio::select('reporte_id')
+            ->where('ejecucion_id', $this->ejecucionEtl->id)
+            ->where('datos_suficientes', true))->count();
+    }
+
+    /** Colonias disponibles para el filtro: con ETL, las de los datos limpios (incluidas las imputadas). */
+    public function coloniasDisponibles(): array
+    {
+        $ejecucion = $this->ejecucionEtl ?? DssEtlEjecucion::where('estado', 'completado')->latest('id')->first();
+
+        $query = Colonia::query()->orderBy('nombre');
+
+        $ejecucion
+            ? $query->whereIn('id', DssReporteLimpio::select('colonia_id')
+                ->where('ejecucion_id', $ejecucion->id)
+                ->whereNotNull('colonia_id')
+                ->whereIn('reporte_id', Reporte::select('id')->whereIn('estado', $this->estadosActivos)))
+            : $query->whereHas('reportes', fn ($q) => $q->whereIn('estado', $this->estadosActivos));
+
+        return $query->pluck('nombre')->values()->all();
     }
 
     /** Origen de los datos del último ranking calculado. */

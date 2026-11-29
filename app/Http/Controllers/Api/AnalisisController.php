@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TopsisRequest;
-use App\Models\Colonia;
 use App\Services\AiService;
 use App\Services\Dss\IndicadoresService;
 use App\Services\Dss\RecomendacionService;
@@ -40,9 +39,8 @@ class AnalisisController extends Controller
     $recomendacion = $this->recomendacion->aplicar($ranking, $presupuesto);
     $ranking = $recomendacion['ranking'];
     $fuente = $this->topsis->fuente();
-    $colonias = Colonia::whereHas('reportes', fn ($query) => $query->whereIn(
-        'estado', ['pendiente', 'validado', 'asignado', 'en_proceso']
-    ))->orderBy('nombre')->pluck('nombre')->values()->all();
+    // Colonias del filtro: con ETL, las de los datos limpios (incluidas las imputadas)
+    $colonias = $this->topsis->coloniasDisponibles();
 
     return response()->json([
         'ranking' => $ranking,
@@ -56,6 +54,9 @@ class AnalisisController extends Controller
             ...$this->indicadores->estadoEtl($fuente['ejecucion_etl_id']),
             ...$recomendacion['meta'],
             'num_sin_sustento' => count($this->topsis->sinSustento()),
+            // "Mostrando N de M reportes con sustento": M es el total sin filtros
+            'total_con_sustento' => $this->topsis->totalConSustento(),
+            'filtros_aplicados' => count($filtros) > 0,
             'total' => count($ranking),
             'escenario' => $this->topsis->escenarioActual(),
             'escenario_base' => $this->topsis->escenarioBase(),
