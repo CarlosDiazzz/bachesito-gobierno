@@ -2,7 +2,8 @@
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 
-const FUENTE_URL = 'https://faapaveair.faa.gov/Help/Documents/levelsofseverityforpotholes.htm'
+const FUENTE_FAA = 'https://faapaveair.faa.gov/Help/Documents/levelsofseverityforpotholes.htm'
+const FUENTE_UFC = 'https://buildingcriteria1.tpub.com/ufc_3_270_08/ufc_3_270_080082.htm'
 
 const TABLA = [
   { prof: '13–25 mm',  celdas: ['Baja', 'Baja', 'Media'] },
@@ -61,8 +62,10 @@ export default function PanelSeveridad({ onCerrar }) {
           </table>
         </div>
         <p style={{ margin: '0 0 16px', fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-          Baches de más de 750 mm de diámetro: se mide el área y se divide entre ~0.5 m² para obtener el número de
-          baches equivalentes; con profundidad ≤ 25 mm son de severidad media y con más de 25 mm, alta.
+          Baches de más de 750 mm (30 in) de diámetro: se mide el área y se divide entre 5 ft² (≈ 0.46 m²) para
+          obtener el número de baches equivalentes; con profundidad ≤ 25 mm (1 in) son de severidad media y con más
+          de 25 mm, alta (UFC 3-270-08, Apéndice B).
+          Por ejemplo, un bache de 1.2 m² equivale a unos 2.6 baches.
         </p>
 
         <h4 style={{ margin: '0 0 6px', fontSize: 12, fontWeight: 900, color: 'var(--text-primary)' }}>Cómo la aplica BachesITO hoy</h4>
@@ -74,8 +77,10 @@ export default function PanelSeveridad({ onCerrar }) {
         </ul>
 
         <p style={{ margin: 0, fontSize: 11, color: 'var(--text-muted)' }}>
-          Fuente: ASTM D6433, deterioro «Potholes». Copia de acceso público:{' '}
-          <a href={FUENTE_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', fontWeight: 800 }}>FAA PAVEAIR ↗</a>
+          Fuente: ASTM D6433, deterioro «Potholes». Fuentes públicas que la reproducen:{' '}
+          <a href={FUENTE_FAA} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', fontWeight: 800 }}>FAA PAVEAIR ↗</a>
+          {' · '}
+          <a href={FUENTE_UFC} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', fontWeight: 800 }}>UFC 3-270-08, Apéndice B ↗</a>
         </p>
       </aside>
     </div>

@@ -56,12 +56,14 @@ promedio:
 | > 25–50 mm | Baja | Media | Alta |
 | > 50 mm | Media | Media | Alta |
 
-Para baches de **más de 750 mm de diámetro**, se mide el área y se divide entre ~0.5 m² para obtener
-el número de baches equivalentes; con profundidad ≤ 25 mm son de severidad **media** y con más de
-25 mm, **alta**.
+Para baches de **más de 750 mm (30 in) de diámetro**, se mide el área y se divide entre **5 ft²
+(≈ 0.46 m²)** para obtener el número de baches equivalentes. Con profundidad ≤ 25 mm (1 in) son de
+severidad **media** y con más de 25 mm, **alta**. Fuente de esta regla: UFC 3-270-08, Apéndice B,
+*Potholes* (<https://buildingcriteria1.tpub.com/ufc_3_270_08/ufc_3_270_080082.htm>).
 
-Copia de acceso público de la tabla: FAA PAVEAIR,
-<https://faapaveair.faa.gov/Help/Documents/levelsofseverityforpotholes.htm>.
+Fuentes públicas que reproducen la tabla de ASTM D6433:
+- FAA PAVEAIR, *Levels of severity for potholes*: <https://faapaveair.faa.gov/Help/Documents/levelsofseverityforpotholes.htm>
+- UFC 3-270-08, Apéndice B, *Potholes*: <https://buildingcriteria1.tpub.com/ufc_3_270_08/ufc_3_270_080082.htm>
 
 **Propuesta para alinear la regla con ASTM (no implementada).**
 
@@ -69,7 +71,8 @@ Copia de acceso público de la tabla: FAA PAVEAIR,
 2. **Diámetro equivalente** a partir del área, suponiendo un bache circular:
    $d = 2\sqrt{A/\pi}$ (en m; × 1000 para mm).
 3. **Clasificación** con la tabla:
-   - Si d > 750 mm, aplicar la regla de baches grandes.
+   - Si d > 750 mm, aplicar la regla de baches grandes: número equivalente = área / 0.46 m²
+     (5 ft²), severidad media con profundidad ≤ 25 mm y alta con más de 25 mm.
    - Si d < 100 mm o la profundidad es < 13 mm, el deterioro no se clasifica como *pothole* en la
      tabla y se conservaría la severidad de la IA.
 4. **Dónde:** calcular `severidad_astm` en el ETL y registrar una anomalía cuando no coincida con
