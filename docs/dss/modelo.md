@@ -64,11 +64,22 @@ El detalle de cada variable está en [diccionario-datos.md](diccionario-datos.md
 
 ### Pesos personalizados
 
-La interfaz permite modificar severidad, tipo de vía, días pendientes y score IA mediante
-sliders. Los cuatro criterios distribuyen el 85% disponible y la densidad zonal conserva el
-15%, por lo que el total es siempre 100%. Se envían como porcentajes en `peso_severidad`,
-`peso_tipo_via`, `peso_dias_pendiente` y `peso_score_ia` al endpoint `GET /api/analisis/topsis`.
-La comparación de escenarios mantiene los pesos base en el escenario que no se está editando.
+El tercer escenario, **Personalizado**, permite definir los cinco pesos con controles deslizantes
+de 0 a 100 en pasos de 5. Arrancan con los pesos del escenario que estaba seleccionado.
+"Recalcular" solo se habilita cuando la suma es exactamente 100 %.
+
+- **API:** `GET /api/analisis/topsis?escenario=personalizado&pesos[severidad]=…&pesos[tipo_via]=…&pesos[dias_pendiente]=…&pesos[densidad_zona]=…&pesos[score_ia]=…`.
+- **Validación:** `TopsisRequest` exige cada peso entre 0 y 100 y una suma de 100. Si no, responde
+  **422** con *"Los pesos deben sumar 100 % (actual: X %)"*. Los porcentajes se convierten a fracción
+  antes de pasarlos a `TopsisService`, que no los redistribuye. La fórmula TOPSIS es la misma.
+- **Compatibilidad:** también se acepta el formato anterior `peso_<criterio>`. Los criterios que no
+  se envían toman el peso del escenario base (`escenario_base`, equilibrado por defecto).
+- **Respuesta:** `meta.pesos` y `meta.pesos_porcentaje` muestran los pesos usados.
+- **Interfaz:** la tarjeta "Score promedio" muestra la diferencia contra el escenario equilibrado, y
+  "Comparar escenarios" permite comparar Personalizado contra Equilibrado o contra Rezago.
+
+Los filtros de la pantalla se aplican antes de normalizar, así que el score depende del conjunto
+filtrado. El detalle está en [filtrado.md](filtrado.md).
 
 ## 4. Pasos de TOPSIS
 
@@ -136,29 +147,72 @@ pedir un nuevo análisis.
 Si no existe ninguna ejecución ETL completada, el ranking usa los reportes sin depurar y `meta`
 incluye `fuente: "reportes_sin_etl"` con un aviso.
 
-## 7. Supuestos de costos
+Una ubicación incompleta (sin número exterior, sin nombre de vía o con colonia imputada) **no**
+quita el sustento: esos datos no son criterios del modelo. Quedan como anomalía "marcado" para
+completarlos en campo. El orden completo de inclusión y exclusión, con el embudo de la última
+ejecución, está en [filtrado.md](filtrado.md).
 
-Los valores están guardados en la tabla `dss_parametros`. **Son supuestos de referencia, no cifras
-oficiales**, y deben ajustarse con precios reales del municipio.
+## 7. Costo de reparación y sus fuentes
 
-| Parámetro | Valor | Unidad | Uso |
+Los valores, su fuente y su URL están en la tabla `dss_parametros` (columnas `valor`, `fuente` y
+`fuente_url`), no en el código. La pantalla y el Excel los leen de ahí.
+
+| Parámetro | Valor | Unidad | Fuente |
 |---|---:|---|---|
-| `costo_m2` | 493.27 | MXN/m² | Referencia del concepto QL12BC del Tabulador General de Precios Unitarios CDMX, enero 2025: bacheo de 7.5 cm, con materiales, mano de obra, herramienta y equipo |
-| `costo_fijo_movilizacion` | 1,200 | MXN | Supuesto local para movilización de cuadrilla y señalización; no está sustentado por el tabulador anterior |
-| `area_default_m2` | 0.5 | m² | Se usa cuando la IA no estimó el área |
+| `costo_m2` | 493.27 | MXN/m² | Tabulador General de Precios Unitarios CDMX, concepto QL12BC (ver abajo) |
+| `costo_fijo_movilizacion` | 0 | MXN | Sin fuente pública; el precio unitario ya incluye herramienta y equipo. Se conserva el parámetro para poder ajustarlo |
+| `area_default_m2` | 0.5 | m² | Supuesto del modelo; se usa cuando la IA no estimó el área |
 
-### Fuente y supuestos del costo
+**Costo por bache** = área × costo_m2 + costo_fijo = **área × $493.27** (con el fijo en 0).
 
-El costo unitario de **493.27 MXN/m²** se toma como referencia pública del concepto **QL12BC**
-del [Tabulador General de Precios Unitarios del Gobierno de la Ciudad de México, edición 2024
-para ajuste de enero de 2025](https://www.obras.cdmx.gob.mx/storage/app/media/Tabulador%20General%20de%20Precios%20Unitarios%20del%20Gobierno%20de%20la%20Ciudad%20de%20Mexico%20ENERO%202025/tabulador-general-de-precios-unitarios-del-gobierno-de-la-ciudad-de-mexico-enero-2025.pdf),
-página 280. El concepto corresponde a bacheo de 7.5 cm e incluye materiales, mano de obra,
-herramienta y equipo. Es una referencia de CDMX, no un precio oficial para Oaxaca de Juárez;
-debe validarse con cotizaciones o precios unitarios municipales.
+**Supuestos sin fuente pública** (se pueden ajustar en `dss_parametros`):
 
-El modelo mantiene un cargo fijo de 1,200 MXN por movilización y señalización, y usa 0.5 m²
-cuando la IA no estima el área. Ambos son supuestos operativos locales y pueden duplicar partidas
-incluidas en un contrato real, por lo que deben revisarse antes de comprometer presupuesto.
+- `costo_fijo_movilizacion = 0`: el precio unitario QL12BC ya incluye herramienta y equipo, así que
+  no se suma un cargo por movilización. Se conserva el parámetro por si el municipio cobra uno aparte.
+- `area_default_m2 = 0.5`: solo se usa cuando el análisis IA no estimó el área del bache (en la demo,
+  los reportes simulados `SIM-`). En ese caso el costo es 0.5 × $493.27 = $246.64. El bache se marca
+  con "área supuesta" en la explicación y en el Excel. Los reportes con área estimada por la IA
+  usan su propia área.
+
+### Fuente principal: Tabulador de la Ciudad de México
+
+- **Documento:** [*Tabulador General de Precios Unitarios del Gobierno de la Ciudad de México*,
+  edición 2024, para los estudios de ajuste de costos de enero de 2025](https://www.obras.cdmx.gob.mx/storage/app/media/Tabulador%20General%20de%20Precios%20Unitarios%20del%20Gobierno%20de%20la%20Ciudad%20de%20Mexico%20ENERO%202025/tabulador-general-de-precios-unitarios-del-gobierno-de-la-ciudad-de-mexico-enero-2025.pdf).
+  Secretaría de Obras y Servicios, Dirección General de Servicios Técnicos, página 280.
+- **Concepto QL12BC, $493.27/m²:** *"Bacheo de 7.5 cm de espesor con mezcla asfáltica compactada al
+  95 % de su densidad teórica máxima, con riego de liga e impregnación, incluye: los materiales, la
+  mano de obra, preparación de la superficie, la herramienta y el equipo necesarios para la correcta
+  ejecución de los trabajos."*
+- **Qué incluye:** materiales (también la mezcla asfáltica), mano de obra, preparación de la
+  superficie, herramienta y equipo. El encabezado del tabulador indica un **indirecto integrado del
+  27.38 %**, así que no es solo costo directo.
+- **Qué no se sabe:** el documento no dice si los precios incluyen IVA. En obra pública el IVA suele
+  agregarse aparte, pero no está confirmado en el tabulador. El concepto se refiere a "mezcla
+  asfáltica" sin especificar su tipo. El concepto vecino QL12BB (5 cm, mezcla *templada*, con
+  materiales) vale $355.85/m².
+
+### Referencias cruzadas
+
+- **Tijuana, 2025:** H. XXV Ayuntamiento de Tijuana, Dirección de Obras e Infraestructura Urbana
+  Municipal, invitación DOIUM-2025-CVC-RYM-IS-001 (26 feb 2025), concepto 2.01 *"Bacheo diurno con
+  mezcla asfáltica en caliente de 5 cm de espesor compactos"*: **$559.73/m² sin IVA**. Incluye
+  perfilado, demolición y retiro de la carpeta, riego de liga, sellado perimetral, maquinaria, mano de
+  obra y herramienta. **No incluye la mezcla asfáltica**, que la suministró el municipio.
+  [Documento](https://www.tijuana.gob.mx/webpanel/UMAIHipervinculos/Archivo/Hipervinculos/98-20254213218185-12025199.pdf).
+- **Puebla, 2025:** La Jornada de Oriente (nov 2025) reporta contratos de bacheo en Puebla de $4,340
+  a $7,236 por m³, unos **$217–$362 por m²** con 5 cm de espesor.
+  [Nota](https://www.lajornadadeoriente.com.mx/puebla/tasa-chedraui-en-5-mil-313-pesos-el-metro-cubico-de-asfalto-para-bacheo-eduardo-rivera-lo-elevo-hasta-7-mil-235-pesos/).
+- **Oaxaca:** no hay un precio unitario público por m² de bacheo para Oaxaca de Juárez. El Gobierno
+  del Estado publicó una inversión de 135 mdp para el bacheo de 140 km de la zona metropolitana, sin
+  desglose por metro cuadrado
+  ([comunicado](https://www.oaxaca.gob.mx/comunicacion/invertiran-gobierno-del-estado-y-municipios-135-mdp-en-bacheo-de-la-zona-metropolitana-de-oaxaca/)).
+  Por eso se usa el tabulador de la CDMX como aproximación.
+
+**Lectura.** El valor del modelo ($493.27/m²) incluye la mezcla y un espesor de 7.5 cm. Queda por
+encima de los contratos de Puebla ($217–$362/m²) y por debajo de Tijuana ($559.73/m²), que además no
+incluye la mezcla. Es una **estimación conservadora**: tiende a sobrestimar el costo, así que con un
+mismo presupuesto el modelo recomienda igual o menos baches de los que alcanzarían en la práctica.
+Debe sustituirse por un precio unitario local cuando el municipio lo tenga.
 
 ## 8. Ejemplo de cálculo manual
 
@@ -233,16 +287,17 @@ $\sqrt{(0.2535-0.2535)^2 + (0.1568-0.1742)^2 + (0.0415-0.1659)^2 + (0.1203-0.120
 Al subir el peso de los días pendientes de 0.20 a 0.40, B2 (40 días) supera a B1 (10 días): ese es el
 efecto que se busca con el escenario de rezago.
 
-### 8.5 Costo y selección con $P$ = $3,000 (escenario equilibrado)
+### 8.5 Costo y selección con $P$ = $600 (escenario equilibrado)
 
-| Posición | Bache | Área | Costo = área × 493.27 + 1,200 | ¿Cabe en el saldo? | Decisión | Saldo |
+| Posición | Bache | Área | Costo = área × 493.27 | ¿Cabe en el saldo? | Decisión | Saldo |
 |---:|---|---|---:|---|---|---:|
-| 1 | B1 | 1.0 m² | $1,693.27 | 1,693.27 ≤ 3,000 sí | **recomendado** | $1,306.73 |
-| 2 | B2 | 0.5 m² (supuesta) | $1,446.64 | 1,446.64 ≤ 1,306.73 no | en espera | $1,306.73 |
-| 3 | B3 | 0.2 m² | $1,298.65 | 1,298.65 ≤ 1,306.73 sí | **recomendado** | $8.08 |
+| 1 | B1 | 1.0 m² | $493.27 | 493.27 ≤ 600 sí | **recomendado** | $106.73 |
+| 2 | B2 | 0.5 m² (supuesta) | $246.64 | 246.64 ≤ 106.73 no | en espera | $106.73 |
+| 3 | B3 | 0.2 m² | $98.65 | 98.65 ≤ 106.73 sí | **recomendado** | $8.08 |
 
-Resultado: 2 recomendados, $2,991.92 comprometidos y $8.08 de saldo. B3 entra aunque B2 está mejor
-rankeado, porque B2 ya no cabe en el saldo (regla greedy en orden de ranking).
+Resultado: 2 recomendados, $591.92 comprometidos y $8.08 de saldo. B3 entra aunque B2 está mejor
+rankeado, porque B2 ya no cabe en el saldo (regla greedy en orden de ranking). Los scores TOPSIS de las
+secciones 8.3 y 8.4 no dependen del costo.
 
 Frase que genera el sistema para B3:
-*"Recomendado: posición 3 de 3, destaca en tipo de vía; costo $1,298.65, entra con saldo de $8.08."*
+*"Recomendado: posición 3 de 3, destaca en tipo de vía; costo $98.65, entra con saldo de $8.08."*

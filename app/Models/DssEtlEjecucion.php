@@ -72,4 +72,40 @@ class DssEtlEjecucion extends Model
 
         return $conteo;
     }
+
+    /** Campos de ubicación que se desglosan dentro de "campo_faltante". */
+    public const CAMPOS_FALTANTES = ['numero_exterior', 'nombre_via', 'colonia_id'];
+
+    /** Anomalías campo_faltante separadas por campo (numero_exterior, nombre_via, colonia_id, …). */
+    public function conteoCampoFaltantePorCampo(): array
+    {
+        $conteo = array_fill_keys(self::CAMPOS_FALTANTES, 0);
+
+        $this->anomalias()
+            ->where('tipo_anomalia', 'campo_faltante')
+            ->selectRaw('campo, count(*) as total')
+            ->groupBy('campo')
+            ->pluck('total', 'campo')
+            ->each(function ($total, $campo) use (&$conteo) {
+                $conteo[$campo ?? 'sin_campo'] = (int) $total;
+            });
+
+        return $conteo;
+    }
+
+    /** Anomalías por severidad (error, advertencia, informativo). */
+    public function conteoPorSeveridad(): array
+    {
+        $conteo = array_fill_keys(DssEtlAnomalia::SEVERIDADES, 0);
+
+        $this->anomalias()
+            ->selectRaw('severidad, count(*) as total')
+            ->groupBy('severidad')
+            ->pluck('total', 'severidad')
+            ->each(function ($total, $sev) use (&$conteo) {
+                $conteo[$sev] = (int) $total;
+            });
+
+        return $conteo;
+    }
 }

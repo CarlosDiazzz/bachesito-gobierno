@@ -19,6 +19,9 @@ class DssEtlAnomalia extends Model
         'campo_faltante',
     ];
 
+    /** "informativo": no afecta el cálculo ni cuenta como advertencia (p. ej. número exterior faltante). */
+    public const SEVERIDADES = ['error', 'advertencia', 'informativo'];
+
     protected $fillable = [
         'ejecucion_id',
         'reporte_id',

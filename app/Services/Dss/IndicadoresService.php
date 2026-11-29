@@ -178,6 +178,9 @@ class IndicadoresService
         $interpretacion = match (true) {
             $total === 0 => 'No hay baches pendientes en la selección.',
             $primera === null => 'Ningún bache pendiente tiene colonia asignada.',
+            // Con una sola colonia en el top, singular y sin repetir el mismo porcentaje
+            count($detalle) === 1 => "{$primera['colonia']} es la colonia principal: concentra el "
+                ."{$this->num($primera['porcentaje'])} % de los pendientes.",
             default => "{$primera['colonia']} concentra el {$this->num($primera['porcentaje'])} % de los pendientes; "
                 .'las '.count($detalle)." colonias principales suman el {$this->num($valor)} %.",
         };

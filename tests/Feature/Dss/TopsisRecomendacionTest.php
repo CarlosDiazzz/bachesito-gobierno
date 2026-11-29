@@ -8,13 +8,14 @@ use App\Services\Dss\RecomendacionService;
 use App\Services\TopsisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): TOPSIS sobre datos limpios y recomendación por presupuesto.
 class TopsisRecomendacionTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -53,10 +54,7 @@ class TopsisRecomendacionTest extends TestCase
             'folio' => sprintf('TEST-%04d', $this->consecutivo),
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
-            'colonia_id' => $this->coloniaId,
             'tipo_via' => 'calle_secundaria',
-            'nombre_via' => 'Calle de prueba',
-            'numero_exterior' => '100',
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
@@ -147,6 +145,35 @@ class TopsisRecomendacionTest extends TestCase
         $this->assertSame(2, $this->porFolio($topsis->rankear())['TEST-0004']['num_reportes_fusionados']);
     }
 
+    public function test_reporte_realista_con_ubicacion_incompleta_entra_al_ranking(): void
+    {
+        // Vecino con colonia original, a ~100 m
+        $this->crearReporte([
+            'colonia_id' => $this->coloniaId, 'nombre_via' => 'Calle Morelos', 'numero_exterior' => '210',
+            'latitud' => 17.0700, 'longitud' => -96.7200,
+        ]);
+        // Como llegan los reportes ciudadanos reales: sin número exterior y sin colonia original
+        $realista = $this->crearReporte([
+            'colonia_id' => null, 'nombre_via' => 'Calle Morelos', 'numero_exterior' => null,
+            'latitud' => 17.0709, 'longitud' => -96.7200,
+        ]);
+
+        app(EtlService::class)->ejecutar();
+        $topsis = app(TopsisService::class);
+        $ranking = $this->porFolio($topsis->rankear());
+        $folio = DB::table('reportes')->where('id', $realista)->value('folio');
+
+        $this->assertArrayHasKey($folio, $ranking, 'El reporte con ubicación incompleta debe priorizarse');
+        $this->assertSame([], $topsis->sinSustento());
+        $this->assertSame('Centro Histórico', $ranking[$folio]['colonia_dss']);
+        $this->assertTrue($ranking[$folio]['colonia_imputada']);
+
+        // Las anomalías de ubicación quedan registradas como "marcado"/"imputado"
+        $anomalias = DB::table('dss_etl_anomalias')->where('reporte_id', $realista)->pluck('accion_tomada', 'campo');
+        $this->assertSame('marcado', $anomalias['numero_exterior']);
+        $this->assertSame('imputado', $anomalias['colonia_id']);
+    }
+
     public function test_datos_insuficientes_van_a_sin_sustento_con_motivo(): void
     {
         $this->crearReporte();
@@ -202,27 +229,28 @@ class TopsisRecomendacionTest extends TestCase
 
         $this->assertSame(3, $r['meta']['num_recomendados']);
         $this->assertSame(0, $r['meta']['num_en_espera']);
-        $this->assertEqualsWithDelta(1693.27 + 1446.64 + 1298.65, $r['meta']['costo_recomendados'], 0.01);
-        $this->assertEqualsWithDelta(1_000_000 - 4438.56, $r['meta']['saldo_restante'], 0.01);
+        // Costo = área × 493.27 (costo fijo 0): B1 1.0 m², B2 0.5 m² supuesta, B3 0.2 m²
+        $this->assertEqualsWithDelta(493.27 + 246.64 + 98.65, $r['meta']['costo_recomendados'], 0.01);
+        $this->assertEqualsWithDelta(1_000_000 - 838.56, $r['meta']['saldo_restante'], 0.01);
     }
 
     public function test_greedy_salta_el_caro_y_toma_uno_posterior_mas_barato(): void
     {
         $this->crearEjemploManual();
 
-        // Orden equilibrado: B1 ($1,693.27), B2 ($1,446.64, área supuesta), B3 ($1,298.65)
-        $r = $this->recomendar(3000);
+        // Orden equilibrado: B1 ($493.27), B2 ($246.64, área supuesta), B3 ($98.65)
+        $r = $this->recomendar(600);
         $f = $this->porFolio($r['ranking']);
 
         $this->assertSame(['B1', 'B2', 'B3'], array_column($r['ranking'], 'folio'));
         $this->assertSame('recomendado', $f['B1']['decision']);
-        $this->assertSame('en_espera', $f['B2']['decision']);    // 1,446.64 > saldo 1,306.73
-        $this->assertSame('recomendado', $f['B3']['decision']);  // 1,298.65 ≤ saldo 1,306.73
+        $this->assertSame('en_espera', $f['B2']['decision']);    // 246.64 > saldo 106.73
+        $this->assertSame('recomendado', $f['B3']['decision']);  // 98.65 ≤ saldo 106.73
         $this->assertTrue($f['B2']['costo_detalle']['area_supuesta']);
         $this->assertEqualsWithDelta(8.08, $r['meta']['saldo_restante'], 0.01);
         $this->assertStringStartsWith('Recomendado: posición 3 de 3', $f['B3']['explicacion']['frase']);
         $this->assertSame(
-            'Recomendado: posición 3 de 3, destaca en tipo de vía; costo $1,298.65, entra con saldo de $8.08.',
+            'Recomendado: posición 3 de 3, destaca en tipo de vía; costo $98.65, entra con saldo de $8.08.',
             $f['B3']['explicacion']['frase']
         );
         $this->assertStringStartsWith('En espera: posición 2 de 3', $f['B2']['explicacion']['frase']);
@@ -240,7 +268,7 @@ class TopsisRecomendacionTest extends TestCase
         // Con una sola alternativa ambos ideales coinciden con ella: D+ = D- = 0 y la fórmula devuelve 0.
         $this->assertSame(0.0, (float) $fila['topsis_score']);
         $this->assertSame('recomendado', $fila['decision']);
-        $this->assertEqualsWithDelta(1446.64, $fila['costo_estimado'], 0.01);
+        $this->assertEqualsWithDelta(246.64, $fila['costo_estimado'], 0.01);   // 0.5 m² × 493.27
     }
 
     public function test_sin_presupuesto_del_mes_avisa_y_no_decide(): void
@@ -262,7 +290,7 @@ class TopsisRecomendacionTest extends TestCase
             'nombre' => 'Municipio', 'clave' => 'MUN-TEST', 'tipo' => 'municipio',
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        foreach (['asignado' => 5000, 'ejercido' => 1000, 'comprometido' => 500] as $tipo => $monto) {
+        foreach (['asignado' => 1000, 'ejercido' => 200, 'comprometido' => 100] as $tipo => $monto) {
             DB::table('presupuestos')->insert([
                 'dependencia_id' => $depId, 'municipio_id' => $this->municipioId,
                 'anio' => now()->year, 'mes' => now()->month, 'concepto' => 'Test',
@@ -274,8 +302,8 @@ class TopsisRecomendacionTest extends TestCase
         $r = $this->recomendar(null);
 
         $this->assertSame('presupuestos_mes', $r['meta']['presupuesto_origen']);
-        $this->assertEqualsWithDelta(3500, $r['meta']['presupuesto'], 0.01);
-        $this->assertSame(2, $r['meta']['num_recomendados']); // B1 1,693.27 + B2 1,446.64 = 3,139.91
+        $this->assertEqualsWithDelta(700, $r['meta']['presupuesto'], 0.01);   // 1,000 − 200 − 100
+        $this->assertSame(2, $r['meta']['num_recomendados']); // B1 493.27 + B3 98.65; B2 246.64 no cabe en 206.73
     }
 
     // ── Reproducibilidad y ejemplo manual ─────────────────────────────────────
@@ -293,23 +321,88 @@ class TopsisRecomendacionTest extends TestCase
         $this->assertSame($a['meta'], $b['meta']);
     }
 
-    public function test_pesos_personalizados_se_normalizan_y_cambian_el_ranking(): void
+    public function test_pesos_personalizados_se_usan_tal_cual_y_cambian_el_ranking(): void
     {
         $this->crearEjemploManual();
 
         $topsis = app(TopsisService::class);
-        $topsis->usarEscenario('equilibrado', [
-            'severidad' => 0,
-            'tipo_via' => 0,
-            'dias_pendiente' => 100,
-            'score_ia' => 0,
+        $topsis->usarPesosPersonalizados([
+            'severidad' => 0.0, 'tipo_via' => 0.0, 'dias_pendiente' => 1.0, 'densidad_zona' => 0.0, 'score_ia' => 0.0,
         ]);
 
         $ranking = $topsis->rankear();
 
-        $this->assertEqualsWithDelta(1.0, array_sum($topsis->pesos()), 0.000001);
-        $this->assertGreaterThan(0.8, $topsis->pesos()['dias_pendiente']);
-        $this->assertSame('B2', $ranking[0]['folio']);
+        $this->assertSame('personalizado', $topsis->escenarioActual());
+        $this->assertSame(1.0, $topsis->pesos()['dias_pendiente']);   // sin redistribución
+        $this->assertSame(0.0, $topsis->pesos()['densidad_zona']);
+        $this->assertSame('B2', $ranking[0]['folio']);                // el de más días pendientes
+    }
+
+    public function test_pesos_personalizados_que_no_suman_uno_se_rechazan_en_el_servicio(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        app(TopsisService::class)->usarPesosPersonalizados([
+            'severidad' => 0.5, 'tipo_via' => 0.5, 'dias_pendiente' => 0.5, 'densidad_zona' => 0.0, 'score_ia' => 0.0,
+        ]);
+    }
+
+    public function test_endpoint_escenario_personalizado_que_suma_100(): void
+    {
+        $this->crearEjemploManual();
+        $this->actuarComo('autoridad', $this->userId);
+
+        $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 10, 'tipo_via' => 10, 'dias_pendiente' => 60, 'densidad_zona' => 10, 'score_ia' => 10],
+        ]))->assertOk();
+
+        $this->assertSame('personalizado', $res->json('meta.escenario'));
+        $this->assertEqualsWithDelta(0.60, $res->json('meta.pesos.dias_pendiente'), 0.0001);
+        $this->assertEquals(60, $res->json('meta.pesos_porcentaje.dias_pendiente'));
+        $this->assertSame('B2', $res->json('ranking.0.folio'));
+        $this->assertSame('Personalizado', $res->json('meta.escenarios.personalizado.nombre'));
+    }
+
+    public function test_endpoint_rechaza_con_422_pesos_que_no_suman_100(): void
+    {
+        $this->actuarComo('autoridad', $this->userId);
+
+        $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 30, 'tipo_via' => 25, 'dias_pendiente' => 20, 'densidad_zona' => 15, 'score_ia' => 5],
+        ]));
+
+        $res->assertStatus(422)->assertJsonValidationErrors(['pesos']);
+        $this->assertSame('Los pesos deben sumar 100 % (actual: 95 %).', $res->json('errors.pesos.0'));
+    }
+
+    public function test_endpoint_rechaza_pesos_fuera_de_rango_o_sin_pesos(): void
+    {
+        $this->actuarComo('autoridad', $this->userId);
+
+        $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 120, 'tipo_via' => -20, 'dias_pendiente' => 0, 'densidad_zona' => 0, 'score_ia' => 0],
+        ]))->assertStatus(422)->assertJsonValidationErrors(['pesos.severidad', 'pesos.tipo_via']);
+
+        $this->getJson('/api/analisis/topsis?escenario=personalizado')
+            ->assertStatus(422)->assertJsonValidationErrors(['pesos']);
+    }
+
+    public function test_endpoint_acepta_el_formato_legado_peso_criterio(): void
+    {
+        $this->crearEjemploManual();
+        $this->actuarComo('autoridad', $this->userId);
+
+        // Formato anterior: 4 pesos que suman 85; densidad_zona se toma del escenario base (15)
+        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&peso_severidad=40&peso_tipo_via=20&peso_dias_pendiente=15&peso_score_ia=10')
+            ->assertOk();
+
+        $this->assertSame('personalizado', $res->json('meta.escenario'));
+        $this->assertSame('equilibrado', $res->json('meta.escenario_base'));
+        $this->assertEqualsWithDelta(0.40, $res->json('meta.pesos.severidad'), 0.0001);
+        $this->assertEqualsWithDelta(0.15, $res->json('meta.pesos.densidad_zona'), 0.0001);
     }
 
     public function test_ejemplo_de_calculo_manual_coincide_con_el_sistema(): void
@@ -349,9 +442,9 @@ class TopsisRecomendacionTest extends TestCase
     public function test_endpoint_conserva_campos_anteriores_y_agrega_los_nuevos(): void
     {
         $this->crearEjemploManual();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
-        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&presupuesto=3000')->assertOk();
+        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&presupuesto=600')->assertOk();
 
         $res->assertJsonStructure([
             'ranking' => [['id', 'folio', 'topsis_score', 'rank', 'criterios', 'd_mejor', 'd_peor',

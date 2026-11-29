@@ -10,7 +10,7 @@ ejecución del ETL (`php artisan dss:etl`).
 
 | Nombre | Tipo de dato | Fuente | Significado | Rango / valores válidos | Regla de validación | Transformación en el ETL |
 |---|---|---|---|---|---|---|
-| `severidad` | `float` | `reporte_ai_analisis.severidad_ia` | Gravedad del bache estimada por la IA a partir de la foto | Origen: `alta`, `media`, `baja`, `NULL`. Transformado: 0.10 – 1.00 | Si no hay análisis IA o la confianza es < 0.5, el registro se **marca** con `datos_suficientes = false` (regla 4) | `alta`→1.00, `media`→0.60, `baja`→0.20, nulo→0.10 (misma escala que `TopsisService`) |
+| `severidad` | `float` | `reporte_ai_analisis.severidad_ia` | Gravedad del bache estimada por la IA a partir de la foto (ver [Severidad: referencia ASTM D6433](#severidad-referencia-astm-d6433)) | Origen: `alta`, `media`, `baja`, `NULL`. Transformado: 0.10 – 1.00 | Si no hay análisis IA o la confianza es < 0.5, el registro se **marca** con `datos_suficientes = false` (regla 4) | `alta`→1.00, `media`→0.60, `baja`→0.20, nulo→0.10 (misma escala que `TopsisService`) |
 | `tipo_via` | `float` | `reportes.tipo_via`; si es nulo, `calles.tipo` vía `reportes.calle_id` | Importancia de la vía donde está el bache | Origen: `carretera`, `avenida_principal`, `boulevard`, `calle_secundaria`, `callejon`, `privada`. Transformado: 0.20 – 1.00 | Si es nulo se **imputa** (regla 3) | `carretera`→1.00, `avenida_principal`→0.90, `boulevard`→0.80, `calle_secundaria`→0.50, `callejon`→0.20, otro (`privada`)→0.30 |
 | `numero_exterior` | `string` nullable | `reportes.numero_exterior` | Número del domicilio o referencia exterior del bache | Texto libre; también puede ser `S/N` | Vacío, `S/N`, `sin número` o `N/A` se **marca** como `campo_faltante` | Se conserva el valor original; el reporte queda con `datos_suficientes = false` |
 | `nombre_via` | `string` nullable | `reportes.nombre_via` | Nombre de la calle o avenida reportada | Texto libre | Vacío o `Sin nombre` se **marca** como `campo_faltante` | Se conserva el valor original; el reporte queda con `datos_suficientes = false` |
@@ -28,6 +28,59 @@ ejecución del ETL (`php artisan dss:etl`).
 | `num_reportes_fusionados` | `int` | 1 + número de duplicados fusionados en este reporte (regla 2). Sirve como evidencia de recurrencia ciudadana. |
 | `datos_suficientes` | `bool` | `false` si el análisis IA falta/no es confiable o si falta número exterior, nombre de vía o colonia. |
 | `ejecucion_id` | FK | Ejecución del ETL que generó el registro (`dss_etl_ejecuciones`). |
+
+## Severidad: referencia ASTM D6433
+
+**Cómo se asigna hoy.** La severidad (`baja`, `media`, `alta`) la asigna el **análisis IA de la
+foto** (`AiService`, modelo GPT-4o). El ciudadano no la elige, y no hay una regla en el backend que
+la calcule a partir de medidas. El prompt de la IA usa criterios propios:
+
+- `alta`: bache profundo (> 10 cm), grande (> 0.5 m²), peligro inmediato para vehículos.
+- `media`: bache moderado, inconveniente pero transitable con precaución.
+- `baja`: grieta o hundimiento menor, daño cosmético o incipiente.
+
+Si no hay análisis IA, `ScoreService` asume `media` para su puntaje y el ETL marca el reporte como
+"sin sustento" (regla 4), así que no entra al TOPSIS.
+
+**Datos disponibles.** La IA estima `profundidad_estimada_cm` y `area_estimada_m2`, pero **no el
+diámetro**. En la base de demostración, 19 de 39 análisis traen ambas medidas; los reportes
+simulados `SIM-` no traen ninguna.
+
+**Referencia.** ASTM D6433, *Standard Practice for Roads and Parking Lots Pavement Condition Index
+Surveys*, deterioro **Potholes**. La severidad depende de la profundidad máxima y del diámetro
+promedio:
+
+| Profundidad máx. | Diámetro 100–200 mm | 200–450 mm | 450–750 mm |
+|---|---|---|---|
+| 13–25 mm | Baja | Baja | Media |
+| > 25–50 mm | Baja | Media | Alta |
+| > 50 mm | Media | Media | Alta |
+
+Para baches de **más de 750 mm (30 in) de diámetro**, se mide el área y se divide entre **5 ft²
+(≈ 0.46 m²)** para obtener el número de baches equivalentes. Con profundidad ≤ 25 mm (1 in) son de
+severidad **media** y con más de 25 mm, **alta**. Fuente de esta regla: UFC 3-270-08, Apéndice B,
+*Potholes* (<https://buildingcriteria1.tpub.com/ufc_3_270_08/ufc_3_270_080082.htm>).
+
+Fuentes públicas que reproducen la tabla de ASTM D6433:
+- FAA PAVEAIR, *Levels of severity for potholes*: <https://faapaveair.faa.gov/Help/Documents/levelsofseverityforpotholes.htm>
+- UFC 3-270-08, Apéndice B, *Potholes*: <https://buildingcriteria1.tpub.com/ufc_3_270_08/ufc_3_270_080082.htm>
+
+**Propuesta para alinear la regla con ASTM (no implementada).**
+
+1. **Unidades:** profundidad en mm = `profundidad_estimada_cm × 10`.
+2. **Diámetro equivalente** a partir del área, suponiendo un bache circular:
+   $d = 2\sqrt{A/\pi}$ (en m; × 1000 para mm).
+3. **Clasificación** con la tabla:
+   - Si d > 750 mm, aplicar la regla de baches grandes: número equivalente = área / 0.46 m²
+     (5 ft²), severidad media con profundidad ≤ 25 mm y alta con más de 25 mm.
+   - Si d < 100 mm o la profundidad es < 13 mm, el deterioro no se clasifica como *pothole* en la
+     tabla y se conservaría la severidad de la IA.
+4. **Dónde:** calcular `severidad_astm` en el ETL y registrar una anomalía cuando no coincida con
+   `severidad_ia`, sin sobrescribirla. Así se puede comparar antes de decidir cuál usar en el TOPSIS.
+   No se modifican los reportes existentes.
+
+*Ejemplo con datos de la demo:* un análisis `baja` con 3 cm (30 mm) y 0.08 m² (d ≈ 319 mm) cae en
+"> 25–50 mm × 200–450 mm", que según ASTM es **media**.
 
 ## Reglas de limpieza (6 reglas)
 

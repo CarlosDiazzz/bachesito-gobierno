@@ -31,7 +31,8 @@ class DssController extends Controller
         $datos = $request->validate([
             'ejecucion_id' => 'nullable|integer|exists:dss_etl_ejecuciones,id',
             'tipo' => ['nullable', Rule::in(DssEtlAnomalia::TIPOS)],
-            'severidad' => 'nullable|in:error,advertencia',
+            'severidad' => ['nullable', Rule::in(DssEtlAnomalia::SEVERIDADES)],
+            'campo' => 'nullable|string|max:50',
             'per_page' => 'nullable|integer|min:5|max:100',
         ]);
 
@@ -42,6 +43,7 @@ class DssController extends Controller
             ->where('ejecucion_id', $ejecucionId)
             ->when($datos['tipo'] ?? null, fn ($q, $tipo) => $q->where('tipo_anomalia', $tipo))
             ->when($datos['severidad'] ?? null, fn ($q, $sev) => $q->where('severidad', $sev))
+            ->when($datos['campo'] ?? null, fn ($q, $campo) => $q->where('campo', $campo))
             ->orderBy('id')
             ->paginate($datos['per_page'] ?? 20)
             ->through(fn (DssEtlAnomalia $a) => [
@@ -85,6 +87,8 @@ class DssController extends Controller
             'tasa_calidad' => $e->tasaCalidad(),
             'mensaje_error' => $e->mensaje_error,
             'anomalias_por_tipo' => $e->conteoPorTipo(),
+            'campo_faltante_por_campo' => $e->conteoCampoFaltantePorCampo(),
+            'anomalias_por_severidad' => $e->conteoPorSeveridad(),
         ];
     }
 }

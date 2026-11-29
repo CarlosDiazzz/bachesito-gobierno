@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Brain, AlertTriangle, MapPin, Clock, Zap, RefreshCw, ChevronRight, BarChart2, Map, Database, Download } from 'lucide-react'
+import { Brain, AlertTriangle, MapPin, Clock, Zap, RefreshCw, ChevronRight, BarChart2, Map, Database, Download, HelpCircle } from 'lucide-react'
 import Sidebar from '../components/Sidebar'
 import TopBar from '../components/TopBar'
 import TabCalidadDatos from '../components/dss/TabCalidadDatos'
@@ -10,7 +10,10 @@ import SinSustento from '../components/dss/SinSustento'
 import IndicadoresPanel from '../components/dss/IndicadoresPanel'
 import AvisoEtl from '../components/dss/AvisoEtl'
 import { api } from '../lib/api'
-import { descargarLibroExcel } from '../lib/exportExcel'
+import { useAuth } from '../context/AuthContext'
+import PanelPesos, { PESOS_POR_ESCENARIO, ESCENARIO_NOMBRE, sumaPesos } from '../components/dss/PanelPesos'
+import PanelSeveridad from '../components/dss/PanelSeveridad'
+import { exportarPriorizacion } from '../components/dss/exportarPriorizacion'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -34,19 +37,6 @@ const INT_CFG = {
   rehabilitacion_integral:{ label:'Rehabilitación integral', icon:'🏗' },
   mantenimiento_preventivo:{ label:'Mantenimiento preventivo',icon:'🛡' },
 }
-
-const PESOS_POR_ESCENARIO = {
-  equilibrado: { severidad: 30, tipo_via: 25, dias_pendiente: 20, score_ia: 10 },
-  rezago:      { severidad: 25, tipo_via: 15, dias_pendiente: 40, score_ia: 5 },
-}
-
-const PESOS_EDITABLES = [
-  { key: 'severidad', label: 'Severidad', color: '#9D2449' },
-  { key: 'score_ia', label: 'Puntaje de IA', color: '#2B6CB0' },
-  { key: 'dias_pendiente', label: 'Días pendientes', color: '#B7791F' },
-  { key: 'tipo_via', label: 'Tipo de vía', color: '#C05621' },
-]
-const PESO_AJUSTABLE_TOTAL = 85
 
 function pct(val, max) { return Math.min((val / max) * 100, 100) }
 
@@ -289,7 +279,20 @@ function TabZonas({ zonas }) {
 
 // ── Comparación de escenarios ─────────────────────────────────────────────────
 
-function construirComparacion(equilibrado = [], rezago = []) {
+// Explicación del movimiento según qué escenarios se comparan
+const MOTIVO_MOVIMIENTO = {
+  rezago: {
+    sube: 'porque el escenario de rezago da mayor importancia a los días pendientes.',
+    baja: 'al disminuir el peso de la severidad y del tipo de vía.',
+  },
+  personalizado: {
+    sube: 'con los pesos personalizados, que favorecen los criterios en los que este reporte destaca.',
+    baja: 'con los pesos personalizados, que restan importancia a sus criterios más fuertes.',
+  },
+}
+
+function construirComparacion(equilibrado = [], rezago = [], alternativa = 'rezago') {
+  const motivo = MOTIVO_MOVIMIENTO[alternativa] ?? MOTIVO_MOVIMIENTO.rezago
   const rezagoPorId = new globalThis.Map(
     rezago.map(reporte => [reporte.id, reporte])
   )
@@ -323,14 +326,14 @@ function construirComparacion(equilibrado = [], rezago = []) {
     if (movimiento > 0) {
       explicacion =
         `Sube ${movimiento} ${movimiento === 1 ? 'posición' : 'posiciones'} ` +
-        'porque el escenario de rezago da mayor importancia a los días pendientes.'
+        motivo.sube
     }
 
     if (movimiento < 0) {
       const posiciones = Math.abs(movimiento)
       explicacion =
         `Baja ${posiciones} ${posiciones === 1 ? 'posición' : 'posiciones'} ` +
-        'al disminuir el peso de la severidad y del tipo de vía.'
+        motivo.baja
     }
 
     return {
@@ -349,7 +352,7 @@ function construirComparacion(equilibrado = [], rezago = []) {
   })
 }
 
-function TabComparacion({ comparacion }) {
+function TabComparacion({ comparacion, etiquetas = ['Atención equilibrada', 'Reducción del rezago'], esPersonalizado = false, contra, onContra }) {
   if (!comparacion.length) {
     return (
       <div style={{
@@ -384,14 +387,25 @@ function TabComparacion({ comparacion }) {
           Comparación de escenarios TOPSIS
         </h3>
 
-        <p style={{
-          margin: 0,
-          fontSize: 12,
-          color: 'var(--text-muted)',
-        }}>
-          Un movimiento positivo indica que el reporte recibe mayor prioridad
-          cuando se busca reducir el rezago.
-        </p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+          <p style={{
+            margin: 0,
+            fontSize: 12,
+            color: 'var(--text-muted)',
+          }}>
+            Un movimiento positivo indica que el reporte recibe mayor prioridad
+            en «{etiquetas[1]}» que en «{etiquetas[0]}».
+          </p>
+          {esPersonalizado && (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              Comparar Personalizado contra
+              <select value={contra} onChange={e => onContra(e.target.value)} style={{ padding: '7px 10px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)', color: 'var(--text-primary)', fontSize: 12, fontWeight: 700 }}>
+                <option value="equilibrado">Atención equilibrada</option>
+                <option value="rezago">Reducción del rezago</option>
+              </select>
+            </label>
+          )}
+        </div>
       </div>
 
       <div style={{ overflowX: 'auto' }}>
@@ -404,8 +418,8 @@ function TabComparacion({ comparacion }) {
             <tr style={{ background: '#F8FAFC' }}>
               {[
                 'Reporte',
-                'Atención equilibrada',
-                'Reducción del rezago',
+                etiquetas[0],
+                etiquetas[1],
                 'Movimiento',
                 'Explicación',
               ].map(titulo => (
@@ -705,8 +719,16 @@ export default function Priorizacion() {
   const [loading, setLoading] = useState(true)
   const [error,   setError]   = useState(null)
   const [escenario, setEscenario] = useState('equilibrado')
-  const [pesosPersonalizados, setPesosPersonalizados] = useState(PESOS_POR_ESCENARIO.equilibrado)
-  const [comparacion, setComparacion] = useState([])
+  // Escenario "personalizado": pesosEdicion = sliders; pesosAplicados = los enviados al backend
+  const [escenarioBase, setEscenarioBase] = useState('equilibrado')
+  const [pesosEdicion, setPesosEdicion] = useState({ ...PESOS_POR_ESCENARIO.equilibrado })
+  const [pesosAplicados, setPesosAplicados] = useState(null)
+  const [rankingsEscenarios, setRankingsEscenarios] = useState({ equilibrado: [], rezago: [], personalizado: [] })
+  const [comparacionContra, setComparacionContra] = useState('equilibrado')
+  const [verSeveridad, setVerSeveridad] = useState(false)
+  const [exportando, setExportando] = useState(false)
+  const [errorExport, setErrorExport] = useState(null)
+  const { user } = useAuth()
   const [coloniasDisponibles, setColoniasDisponibles] = useState([])
   const [filtros, setFiltros] = useState({
     buscar: '',
@@ -752,133 +774,35 @@ export default function Priorizacion() {
   }
 
   const cambiarEscenario = (nuevoEscenario) => {
+    if (nuevoEscenario === 'personalizado') {
+      // Arranca con los pesos del escenario que estaba seleccionado
+      const base = escenario === 'personalizado' ? escenarioBase : escenario
+      setEscenarioBase(base)
+      setPesosEdicion({ ...PESOS_POR_ESCENARIO[base] })
+      setPesosAplicados({ ...PESOS_POR_ESCENARIO[base] })
+    } else {
+      setEscenarioBase(nuevoEscenario)
+      setPesosAplicados(null)
+    }
     setEscenario(nuevoEscenario)
-    setPesosPersonalizados({ ...PESOS_POR_ESCENARIO[nuevoEscenario] })
   }
 
-  const cambiarPeso = (criterio, valor) => {
-    setPesosPersonalizados(prev => {
-      const nuevoValor = Math.max(0, Math.min(PESO_AJUSTABLE_TOTAL, Number(valor)))
-      const otros = PESOS_EDITABLES
-        .map(({ key }) => key)
-        .filter(key => key !== criterio)
-      const sumaOtros = otros.reduce((total, key) => total + Number(prev[key] || 0), 0)
-
-      // Conserva la proporción de los otros criterios para que los cuatro
-      // sliders siempre sumen 85% y la densidad zonal conserve 15%.
-      const redistribuidos = otros.reduce((resultado, key) => {
-        resultado[key] = sumaOtros > 0
-          ? Number(((prev[key] * (PESO_AJUSTABLE_TOTAL - nuevoValor)) / sumaOtros).toFixed(2))
-          : Number(((PESO_AJUSTABLE_TOTAL - nuevoValor) / otros.length).toFixed(2))
-        return resultado
-      }, {})
-
-      const ajuste = {
-        ...prev,
-        ...redistribuidos,
-        [criterio]: nuevoValor,
-      }
-
-      // Corrige cualquier diferencia de redondeo en el último criterio.
-      const suma = Object.values(ajuste).reduce((total, peso) => total + Number(peso || 0), 0)
-      const diferencia = Number((PESO_AJUSTABLE_TOTAL - suma).toFixed(2))
-      if (Math.abs(diferencia) > 0 && otros.length) {
-        const ultimo = otros[otros.length - 1]
-        ajuste[ultimo] = Number((ajuste[ultimo] + diferencia).toFixed(2))
-      }
-
-      return ajuste
-    })
+  const cambiarPeso = (criterio, valor) => setPesosEdicion(prev => ({ ...prev, [criterio]: valor }))
+  const restablecerPesos = () => setPesosEdicion({ ...PESOS_POR_ESCENARIO[escenarioBase] })
+  const recalcularPesos = () => {
+    if (sumaPesos(pesosEdicion) === 100) setPesosAplicados({ ...pesosEdicion })
   }
 
-  const exportarRanking = async () => {
-    const rows = ranking.map(r => ({
-      rank: r.rank,
-      folio: r.folio,
-      via: r.nombre_via,
-      numeroExterior: r.numero_exterior,
-      colonia: r.colonia_dss ?? r.colonia,
-      estado: ESTADO_LABEL[r.estado] ?? r.estado,
-      severidad: r.ai_severidad ?? '—',
-      topsis: Number(r.topsis_score ?? 0),
-      tipoVia: Number(r.criterios?.tipo_via ?? 0),
-      dias: Number(r.criterios?.dias_pendiente ?? 0),
-      densidad: Number(r.criterios?.densidad_zona ?? 0),
-      scoreIa: Number(r.criterios?.score_ia ?? 0),
-      costo: r.costo_estimado === undefined ? null : Number(r.costo_estimado),
-      decision: r.decision ? (DECISION_CFG[r.decision]?.label ?? r.decision) : 'Sin presupuesto',
-      fecha: r.fecha_reporte ? new Date(r.fecha_reporte) : null,
-    }))
-
-    const filtrosDescripcion = Object.entries(filtrosAplicados)
-      .filter(([, valor]) => valor !== '' && valor !== null && valor !== undefined)
-      .map(([clave, valor]) => `${clave}: ${valor}`)
-      .join(' · ') || 'Sin filtros'
-    const pesosAplicados = meta?.pesos || {}
-    const costoRecomendado = Number(meta?.costo_recomendados ?? 0)
-    const topRows = rows.slice(0, 5).map(row => ({
-      Ranking: row.rank,
-      Folio: row.folio,
-      Vía: row.via,
-      'Score TOPSIS': row.topsis,
-      Decisión: row.decision,
-    }))
-
-    await descargarLibroExcel({
-      filename: `ranking-topsis-${escenario}-${new Date().toISOString().slice(0, 10)}.xlsx`,
-      summary: {
-        title: 'Priorización TOPSIS',
-        subtitle: `Ranking calculado con el escenario ${meta?.escenarios?.[escenario]?.nombre || escenario}`,
-        metadata: [
-          { label: 'Fecha de generación', value: meta?.generado_at ? new Date(meta.generado_at) : new Date() },
-          { label: 'Filtros aplicados', value: filtrosDescripcion },
-          { label: 'Pesos usados', value: `Severidad ${Math.round((pesosAplicados.severidad || 0) * 100)}% · Tipo de vía ${Math.round((pesosAplicados.tipo_via || 0) * 100)}% · Días ${Math.round((pesosAplicados.dias_pendiente || 0) * 100)}% · Densidad ${Math.round((pesosAplicados.densidad_zona || 0) * 100)}% · IA ${Math.round((pesosAplicados.score_ia || 0) * 100)}%` },
-          { label: 'Registros rankeados', value: rows.length },
-        ],
-        metrics: [
-          { label: 'Críticos TOPSIS', value: ranking.filter(r => r.topsis_score >= 70).length, description: 'Reportes con score TOPSIS de 70 o más.' },
-          { label: 'Score promedio', value: ranking.length ? Number((ranking.reduce((total, r) => total + Number(r.topsis_score || 0), 0) / ranking.length).toFixed(1)) : 0, description: 'Promedio del score TOPSIS del resultado exportado.' },
-          { label: 'Recomendados', value: meta?.num_recomendados ?? 0, description: 'Reportes que caben en el presupuesto indicado.' },
-          { label: 'Costo recomendado', value: costoRecomendado, description: 'Costo estimado acumulado de los reportes recomendados.' },
-        ],
-        highlights: topRows,
-        highlightsTitle: 'Primeros cinco del ranking',
-        notes: [
-          'La hoja Ranking TOPSIS contiene exactamente los reportes visibles después de aplicar filtros y sliders.',
-          'Los pesos mostrados son los pesos efectivos usados por el cálculo, no los valores transitorios del slider antes de terminar el recálculo.',
-          'El costo estimado usa el área disponible o el área supuesta indicada en la pantalla de presupuesto.',
-        ],
-      },
-      sheets: [{
-        name: 'Ranking TOPSIS',
-        title: 'Detalle del ranking TOPSIS',
-        subtitle: 'Ordenado de mayor a menor prioridad. Usa los filtros de la tabla para revisar un subconjunto.',
-        note: 'El ranking corresponde al escenario, filtros y pesos efectivos registrados en la hoja Resumen.',
-        columns: [
-          { key: 'rank', header: 'Ranking', width: 10, numberFormat: '0' },
-          { key: 'folio', header: 'Folio', width: 18 },
-          { key: 'via', header: 'Vía', width: 28 },
-          { key: 'numeroExterior', header: 'Número exterior', width: 18 },
-          { key: 'colonia', header: 'Colonia', width: 24 },
-          { key: 'estado', header: 'Estado', width: 16 },
-          { key: 'severidad', header: 'Severidad IA', width: 16 },
-          { key: 'topsis', header: 'Score TOPSIS', width: 16, numberFormat: '0.0' },
-          { key: 'tipoVia', header: 'Tipo de vía', width: 16, numberFormat: '0.00' },
-          { key: 'dias', header: 'Días pendientes', width: 18, numberFormat: '0' },
-          { key: 'densidad', header: 'Densidad zonal', width: 16, numberFormat: '0' },
-          { key: 'scoreIa', header: 'Puntaje IA', width: 16, numberFormat: '0.0' },
-          { key: 'costo', header: 'Costo estimado', width: 18, numberFormat: '[$$-es-MX]#,##0.00' },
-          { key: 'decision', header: 'Decisión', width: 18 },
-          { key: 'fecha', header: 'Fecha de reporte', width: 18, numberFormat: 'dd/mm/yyyy' },
-        ],
-        rows,
-        rowStyle: (excelRow, row) => {
-          const scoreColor = row.topsis >= 70 ? 'FFFFE2E2' : row.topsis >= 45 ? 'FFFFF1E6' : 'FFE8F5E9'
-          excelRow.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: scoreColor } }
-          if (row.decision === 'Recomendado') excelRow.getCell(14).font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FF166534' } }
-        },
-      }],
-    })
+  const exportar = async () => {
+    setExportando(true)
+    setErrorExport(null)
+    try {
+      await exportarPriorizacion({ ranking, sinSustento, indicadores, meta, filtros: filtrosAplicados, usuario: user?.name })
+    } catch (e) {
+      setErrorExport(e.message || 'No se pudo generar el Excel')
+    } finally {
+      setExportando(false)
+    }
   }
 
   const cargar = async () => {
@@ -895,29 +819,29 @@ export default function Priorizacion() {
 
       if (presupuestoAplicado !== '') parametros.set('presupuesto', presupuestoAplicado)
 
-      const construirSufijo = (escenarioConsulta) => {
-        const consulta = new URLSearchParams(parametros)
+      const filtrosQuery = parametros.toString()
+      const sufijo = filtrosQuery ? `&${filtrosQuery}` : ''
 
-        // Los sliders sólo modifican el escenario activo. El otro escenario
-        // conserva sus pesos base para que la comparación siga siendo útil.
-        if (escenarioConsulta === escenario) {
-          Object.entries(pesosPersonalizados).forEach(([criterio, valor]) => {
-            consulta.set(`peso_${criterio}`, valor)
-          })
-        }
+      // Equilibrado y rezago siempre (comparación y diferencia del score promedio);
+      // personalizado solo cuando está activo, con pesos[criterio] que suman 100.
+      const personalizado = escenario === 'personalizado' && pesosAplicados
+      const consultaPesos = personalizado
+        ? '&' + new URLSearchParams({
+            escenario_base: escenarioBase,
+            ...Object.fromEntries(Object.entries(pesosAplicados).map(([k, v]) => [`pesos[${k}]`, v])),
+          }).toString()
+        : ''
 
-        const filtrosQuery = consulta.toString()
-        return filtrosQuery ? `&${filtrosQuery}` : ''
-      }
-
-      const [equilibradoData, rezagoData] = await Promise.all([
-        api.get(`/api/analisis/topsis?escenario=equilibrado${construirSufijo('equilibrado')}`),
-        api.get(`/api/analisis/topsis?escenario=rezago${construirSufijo('rezago')}`),
+      const [equilibradoData, rezagoData, personalizadoData] = await Promise.all([
+        api.get(`/api/analisis/topsis?escenario=equilibrado${sufijo}`),
+        api.get(`/api/analisis/topsis?escenario=rezago${sufijo}`),
+        personalizado
+          ? api.get(`/api/analisis/topsis?escenario=personalizado${consultaPesos}${sufijo}`)
+          : Promise.resolve(null),
       ])
 
-      const data = escenario === 'rezago'
-        ? rezagoData
-        : equilibradoData
+      const data = personalizadoData
+        ?? (escenario === 'rezago' ? rezagoData : equilibradoData)
       setRanking(data.ranking ?? [])
       setZonas(data.zonas ?? [])
       setMeta(data.meta ?? null)
@@ -928,10 +852,11 @@ export default function Priorizacion() {
       if (presupuestoAplicado === '' && data.meta?.presupuesto_origen === 'presupuestos_mes') {
         setPresupuesto(String(data.meta.presupuesto))
       }
-      setComparacion(construirComparacion(
-        equilibradoData.ranking ?? [],
-        rezagoData.ranking ?? []
-      ))
+      setRankingsEscenarios({
+        equilibrado: equilibradoData.ranking ?? [],
+        rezago: rezagoData.ranking ?? [],
+        personalizado: personalizadoData?.ranking ?? [],
+      })
     } catch (e) {
       setError(e.message || 'Error al cargar el análisis')
     } finally {
@@ -942,7 +867,7 @@ export default function Priorizacion() {
   useEffect(() => {
     const temporizador = window.setTimeout(() => cargar(), 250)
     return () => window.clearTimeout(temporizador)
-  }, [escenario, filtrosAplicados, presupuestoAplicado, pesosPersonalizados])
+  }, [escenario, filtrosAplicados, presupuestoAplicado, pesosAplicados])
 
   useEffect(() => {
     if (loading || !volverAPresupuesto.current) return
@@ -952,10 +877,24 @@ export default function Priorizacion() {
     })
   }, [loading])
 
+  const esPersonalizado = escenario === 'personalizado'
+  const comparacion = useMemo(() => esPersonalizado
+    ? construirComparacion(rankingsEscenarios[comparacionContra], rankingsEscenarios.personalizado, 'personalizado')
+    : construirComparacion(rankingsEscenarios.equilibrado, rankingsEscenarios.rezago, 'rezago'),
+  [rankingsEscenarios, comparacionContra, esPersonalizado])
+  const etiquetasComparacion = esPersonalizado
+    ? [ESCENARIO_NOMBRE[comparacionContra], 'Personalizado']
+    : [ESCENARIO_NOMBRE.equilibrado, ESCENARIO_NOMBRE.rezago]
+
+  const promedio = lista => lista.length ? lista.reduce((t, r) => t + r.topsis_score, 0) / lista.length : null
   const totalCriticos = ranking.filter(r => r.topsis_score >= 70).length
-  const scorePromedio = ranking.length
-    ? (ranking.reduce((s, r) => s + r.topsis_score, 0) / ranking.length).toFixed(1)
-    : '—'
+  const promedioActual = promedio(ranking)
+  const scorePromedio = promedioActual === null ? '—' : promedioActual.toFixed(1)
+  // Diferencia contra el escenario equilibrado (p. ej. "53.6 → 58.2, +4.6")
+  const promedioEquilibrado = promedio(rankingsEscenarios.equilibrado)
+  const difScore = escenario !== 'equilibrado' && promedioActual !== null && promedioEquilibrado !== null
+    ? { base: promedioEquilibrado.toFixed(1), delta: Number((promedioActual - promedioEquilibrado).toFixed(1)) }
+    : null
   const zonasAlerta   = zonas.filter(z => z.criticos > 0).length
 
   const TABS = [
@@ -988,13 +927,22 @@ export default function Priorizacion() {
                 </p>
 
                 {meta?.pesos && (
-                  <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '5px 0 0' }}>
-                    Pesos TOPSIS ·
-                    Severidad {Math.round(meta.pesos.severidad * 100)} % ·
-                    Tipo de vía {Math.round(meta.pesos.tipo_via * 100)} % ·
-                    Días pendientes {Math.round(meta.pesos.dias_pendiente * 100)} % ·
-                    Densidad zonal {Math.round(meta.pesos.densidad_zona * 100)} % ·
-                    Score IA {Math.round(meta.pesos.score_ia * 100)} %
+                  <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '5px 0 0', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                    {/* Pesos activos: los del escenario o los personalizados aplicados */}
+                    <span>
+                      Pesos TOPSIS{meta.escenario === 'personalizado' ? ' (personalizados)' : ''} ·
+                      Severidad {Math.round(meta.pesos.severidad * 100)} % ·
+                      Tipo de vía {Math.round(meta.pesos.tipo_via * 100)} % ·
+                      Días pendientes {Math.round(meta.pesos.dias_pendiente * 100)} % ·
+                      Densidad zonal {Math.round(meta.pesos.densidad_zona * 100)} % ·
+                      Score IA {Math.round(meta.pesos.score_ia * 100)} %
+                    </span>
+                    <button type="button" onClick={() => setVerSeveridad(true)} style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: 'none', padding: 0,
+                      color: 'var(--primary)', fontSize: 11, fontWeight: 800, cursor: 'pointer', textDecoration: 'underline',
+                    }}>
+                      <HelpCircle size={12} /> ¿Cómo se clasifica la severidad?
+                    </button>
                   </p>
                 )}
               </div>
@@ -1029,6 +977,7 @@ export default function Priorizacion() {
                   >
                     <option value="equilibrado">Atención equilibrada</option>
                     <option value="rezago">Reducción del rezago</option>
+                    <option value="personalizado">Personalizado</option>
                   </select>
                 </label>
 
@@ -1046,71 +995,35 @@ export default function Priorizacion() {
                   Recalcular
                 </button>
 
-                <button onClick={exportarRanking} disabled={loading || !ranking.length} style={{
+                <button onClick={exportar} disabled={loading || exportando || !ranking.length} style={{
                   display: 'flex', alignItems: 'center', gap: 6, padding: '10px 14px',
                   border: '1px solid var(--primary)', borderRadius: 8, background: 'var(--primary-light)',
-                  cursor: loading || !ranking.length ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 800,
-                  color: 'var(--primary)', opacity: loading || !ranking.length ? 0.5 : 1,
+                  cursor: loading || exportando ? 'wait' : !ranking.length ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 800,
+                  color: 'var(--primary)', opacity: loading || exportando || !ranking.length ? 0.5 : 1,
                 }}>
-                  <Download size={14} /> Exportar Excel
+                  {exportando
+                    ? <><RefreshCw size={14} style={{ animation: 'spin 0.8s linear infinite' }} /> Generando…</>
+                    : <><Download size={14} /> Descargar Excel</>}
                 </button>
               </div>
             </div>
+            {errorExport && (
+              <p role="alert" style={{ margin: '10px 0 0', fontSize: 12, fontWeight: 700, color: '#9D2449' }}>⚠️ {errorExport}</p>
+            )}
           </div>
 
-          {/* Pesos ajustables */}
-          <div style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: 12,
-            padding: 18,
-            marginBottom: 24,
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 14, flexWrap: 'wrap' }}>
-              <div>
-                <h3 style={{ margin: '0 0 3px', fontSize: 14, fontWeight: 900, color: 'var(--text-primary)' }}>
-                  Pesos de priorización
-                </h3>
-                <p style={{ margin: 0, fontSize: 11, color: 'var(--text-muted)' }}>
-                  Los cuatro criterios distribuyen 85%. La densidad zonal conserva 15%, por lo que el total efectivo siempre es 100%.
-                </p>
-              </div>
-              <button type="button" onClick={() => setPesosPersonalizados({ ...PESOS_POR_ESCENARIO[escenario] })} style={{
-                border: '1px solid var(--border)', borderRadius: 7, padding: '6px 10px', background: 'transparent',
-                color: 'var(--text-secondary)', fontSize: 10, fontWeight: 800, cursor: 'pointer',
-              }}>
-                Restablecer escenario
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
-              {PESOS_EDITABLES.map(({ key, label, color }) => (
-                <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <span>{label}</span>
-                    <span style={{ color, fontSize: 12 }}>{pesosPersonalizados[key]} %</span>
-                  </span>
-                  <input
-                    type="range"
-                    min="0"
-                    max={PESO_AJUSTABLE_TOTAL}
-                    step="1"
-                    value={pesosPersonalizados[key]}
-                    onChange={e => cambiarPeso(key, e.target.value)}
-                    style={{ accentColor: color, cursor: 'pointer' }}
-                  />
-                </label>
-              ))}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 14, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 11, color: 'var(--text-muted)' }}>
-              <span>
-                Distribución ajustable: <strong style={{ color: 'var(--text-primary)' }}>{Object.values(pesosPersonalizados).reduce((total, peso) => total + Number(peso || 0), 0).toFixed(0)}%</strong>
-              </span>
-              <span>
-                Densidad zonal: <strong style={{ color: 'var(--text-primary)' }}>15%</strong> · Total: <strong style={{ color: 'var(--primary)' }}>100%</strong>
-              </span>
-            </div>
-          </div>
+          {/* Pesos ajustables: solo con el escenario "Personalizado" */}
+          {esPersonalizado && (
+            <PanelPesos
+              pesos={pesosEdicion}
+              onCambiar={cambiarPeso}
+              onRecalcular={recalcularPesos}
+              onRestablecer={restablecerPesos}
+              escenarioBase={escenarioBase}
+              aplicados={pesosAplicados}
+              loading={loading}
+            />
+          )}
 
           {/* Filtros del análisis */}
           <div style={{
@@ -1142,8 +1055,15 @@ export default function Priorizacion() {
                   fontSize: 11,
                   color: 'var(--text-muted)',
                 }}>
-                  Los filtros se aplican antes de calcular y normalizar TOPSIS.
+                  Los filtros se aplican <strong>antes de normalizar</strong>: el score TOPSIS se calcula
+                  comparando solo los reportes filtrados, así que el mismo bache puede tener otro score con y sin filtros.
+                  El presupuesto y los indicadores también se calculan sobre los reportes filtrados.
                 </p>
+                {meta && (
+                  <p style={{ margin: '6px 0 0', fontSize: 12, fontWeight: 800, color: 'var(--text-primary)' }}>
+                    Mostrando {meta.total ?? ranking.length} de {meta.total_con_sustento ?? '—'} reportes con sustento
+                  </p>
+                )}
               </div>
 
               {Object.values(filtrosAplicados).some(valor => valor !== '') && (
@@ -1380,14 +1300,18 @@ export default function Priorizacion() {
                 { label: 'Baches activos', val: ranking.length, icon: <AlertTriangle size={20} />, color: 'var(--primary)' },
                 { label: 'Críticos TOPSIS', val: totalCriticos, icon: <Zap size={20} />, color: '#C05621' },
                 { label: 'Zonas en alerta', val: zonasAlerta, icon: <MapPin size={20} />, color: '#B7791F' },
-                { label: 'Score promedio', val: scorePromedio, icon: <BarChart2 size={20} />, color: '#2B6CB0' },
-              ].map(({ label, val, icon, color }) => (
+                { label: 'Score promedio', val: scorePromedio, icon: <BarChart2 size={20} />, color: '#2B6CB0',
+                  nota: difScore && `Equilibrado ${difScore.base} → ${scorePromedio}, ${difScore.delta > 0 ? '+' : ''}${difScore.delta}` },
+              ].map(({ label, val, icon, color, nota }) => (
                 <div key={label} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</span>
                     <span style={{ color }}>{icon}</span>
                   </div>
                   <span style={{ fontSize: 30, fontWeight: 900, color }}>{val}</span>
+                  {nota && (
+                    <div title="Diferencia contra el escenario equilibrado con los mismos filtros" style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', marginTop: 2 }}>{nota}</div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1451,7 +1375,16 @@ export default function Priorizacion() {
           {!loading && !error && tab === 'ranking' && <TabRanking ranking={ranking} onAsignar={r => window.location.href = `/reportes/${r.id}`} onExplicar={setFilaExplicada} />}
           {!loading && !error && tab === 'ranking' && <SinSustento lista={sinSustento} />}
           {filaExplicada && <PanelExplicacion fila={filaExplicada} onCerrar={() => setFilaExplicada(null)} />}
-          {!loading && !error && tab === 'comparacion' && <TabComparacion comparacion={comparacion} />}
+          {!loading && !error && tab === 'comparacion' && (
+            <TabComparacion
+              comparacion={comparacion}
+              etiquetas={etiquetasComparacion}
+              esPersonalizado={esPersonalizado}
+              contra={comparacionContra}
+              onContra={setComparacionContra}
+            />
+          )}
+          {verSeveridad && <PanelSeveridad onCerrar={() => setVerSeveridad(false)} />}
           {!loading && !error && tab === 'zonas'   && <TabZonas zonas={zonas} />}
           {!loading && !error && tab === 'ia'       && <TabIA key={escenario} ranking={ranking} zonas={zonas} />}
         </main>

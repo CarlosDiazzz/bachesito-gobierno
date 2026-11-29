@@ -123,6 +123,21 @@ function addSummarySheet(workbook, summary) {
   return worksheet
 }
 
+// Ancho según el contenido más largo de la columna (encabezado incluido), con límites
+// para que los textos largos hagan salto de línea en lugar de ensanchar la hoja.
+function anchoAutomatico(column, rows) {
+  const largos = rows.map(row => {
+    const valor = row[column.key]
+    if (valor === null || valor === undefined) return 0
+    if (valor instanceof Date) return 12
+    if (typeof valor === 'object' && valor.text) return String(valor.text).length
+    if (typeof valor === 'number') return String(Math.round(valor * 100) / 100).length + 4
+    return Math.max(...String(valor).split(/\r?\n/).map(linea => linea.length))
+  })
+  const ancho = Math.max(String(column.header).length + 2, ...largos.map(l => l + 2))
+  return Math.min(Math.max(ancho, column.minWidth || 10), column.maxWidth || 60)
+}
+
 function addDataSheet(workbook, sheet, index) {
   const worksheet = workbook.addWorksheet(sheet.name)
   worksheet.views = [{ state: 'frozen', ySplit: 4, showGridLines: false }]
@@ -147,11 +162,16 @@ function addDataSheet(workbook, sheet, index) {
 
   sheet.columns.forEach((column, columnIndex) => {
     const excelColumn = worksheet.getColumn(columnIndex + 1)
-    excelColumn.width = column.width || 16
+    excelColumn.width = column.width === 'auto' || (sheet.autoWidth && !column.width)
+      ? anchoAutomatico(column, sheet.rows || [])
+      : (column.width || 16)
     if (column.numberFormat) excelColumn.numFmt = column.numberFormat
   })
 
   const rows = (sheet.rows || []).map(item => sheet.columns.map(column => item[column.key] ?? null))
+  // Una tabla de Excel sin filas genera un archivo inválido: se deja una fila indicativa
+  const sinFilas = rows.length === 0
+  if (sinFilas) rows.push(sheet.columns.map((_, i) => (i === 0 ? 'Sin registros' : null)))
   worksheet.addTable({
     name: tableName(sheet.name, index),
     ref: 'A4',
@@ -174,7 +194,7 @@ function addDataSheet(workbook, sheet, index) {
   rows.forEach((_, rowIndex) => {
     const excelRow = worksheet.getRow(rowIndex + 5)
     styleBody(excelRow)
-    if (sheet.rowStyle) sheet.rowStyle(excelRow, sheet.rows[rowIndex])
+    if (sheet.rowStyle && !sinFilas) sheet.rowStyle(excelRow, sheet.rows[rowIndex])
   })
 
   return worksheet
@@ -188,9 +208,10 @@ export async function descargarLibroExcel({ filename, summary, sheets }) {
   workbook.creator = 'BachesITO'
   workbook.created = new Date()
   workbook.modified = new Date()
-  workbook.properties = { title: summary.title, subject: 'Reportes de baches' }
+  workbook.properties = { title: summary?.title || filename, subject: 'Reportes de baches' }
 
-  addSummarySheet(workbook, summary)
+  // La hoja de resumen es opcional: Priorización arma sus propias hojas en orden
+  if (summary) addSummarySheet(workbook, summary)
   sheets.forEach((sheet, index) => addDataSheet(workbook, sheet, index))
 
   const buffer = await workbook.xlsx.writeBuffer()

@@ -9,13 +9,14 @@ use App\Services\Dss\RecomendacionService;
 use App\Services\TopsisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): indicadores formales y aviso de ETL desactualizado.
 class IndicadoresTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -65,8 +66,6 @@ class IndicadoresTest extends TestCase
             'ciudadano_id' => $this->userId,
             'municipio_id' => $this->municipioId,
             'tipo_via' => 'calle_secundaria',
-            'nombre_via' => 'Calle de prueba',
-            'numero_exterior' => '100',
             'latitud' => 17.0400 + $this->consecutivo * 0.005,
             'longitud' => -96.7200,
             'estado' => 'pendiente',
@@ -107,7 +106,7 @@ class IndicadoresTest extends TestCase
 
     /**
      * 7 baches en 6 colonias. Días: 10, 40, 25, 5, 20, 30, 15 → media 20.7, mediana 20.
-     * Costos según los parámetros de costo vigentes del DSS.
+     * Costos (área × 493.27, costo fijo 0): 493.27 + 246.64 + 98.65 + 197.31 + 246.64 × 3 = 1,775.79.
      */
     private function crearDatosConocidos(): void
     {
@@ -173,12 +172,12 @@ class IndicadoresTest extends TestCase
     {
         $this->crearDatosConocidos();
 
-        $r = $this->calcular(3000);
+        $r = $this->calcular(1000);   // menos que el costo total (1,775.79): cobertura parcial
         $cobertura = $r['indicadores']['cobertura_presupuestal'];
         $cubiertos = $r['indicadores']['baches_cubiertos'];
 
-        $this->assertEqualsWithDelta(10175.79, $cobertura['detalle']['costo_total_pendiente'], 0.01);
-        $this->assertEqualsWithDelta(round($r['meta']['costo_recomendados'] / 10175.79 * 100, 1), $cobertura['valor'], 0.001);
+        $this->assertEqualsWithDelta(1775.79, $cobertura['detalle']['costo_total_pendiente'], 0.01);
+        $this->assertEqualsWithDelta(round($r['meta']['costo_recomendados'] / 1775.79 * 100, 1), $cobertura['valor'], 0.001);
         $this->assertEqualsWithDelta(round($r['meta']['num_recomendados'] / 7 * 100, 1), $cubiertos['valor'], 0.001);
         $this->assertGreaterThan(0, $cobertura['valor']);
         $this->assertLessThan(100, $cobertura['valor']);
@@ -221,7 +220,7 @@ class IndicadoresTest extends TestCase
         }
         // Los excluidos no entran al denominador
         $this->assertSame(7, $ind['baches_cubiertos']['detalle']['total']);
-        $this->assertEqualsWithDelta(10175.79, $ind['cobertura_presupuestal']['detalle']['costo_total_pendiente'], 0.01);
+        $this->assertEqualsWithDelta(1775.79, $ind['cobertura_presupuestal']['detalle']['costo_total_pendiente'], 0.01);
     }
 
     public function test_presupuesto_cero_da_cobertura_cero(): void
@@ -278,6 +277,22 @@ class IndicadoresTest extends TestCase
 
         $this->assertSame(2, $top['Reforma']['pendientes']);
         $this->assertSame(0, $c['detalle']['sin_colonia']['pendientes']);
+    }
+
+    public function test_concentracion_con_una_sola_colonia_usa_singular(): void
+    {
+        $this->crearEjecucion(3, 3);
+        $this->crearLimpio('Centro', 10, 0.5);
+        $this->crearLimpio('Centro', 20, 0.5);
+        $this->crearLimpio(null, 30, 0.5);
+
+        $c = $this->calcular(3000)['indicadores']['concentracion_colonias'];
+
+        $this->assertSame(
+            'Centro es la colonia principal: concentra el 66.7 % de los pendientes. 1 reporte sin colonia asignada (33.3 %).',
+            $c['interpretacion']
+        );
+        $this->assertStringNotContainsString('colonias principales', $c['interpretacion']);
     }
 
     public function test_tasa_de_calidad_de_la_ejecucion_usada(): void
@@ -371,7 +386,7 @@ class IndicadoresTest extends TestCase
     public function test_endpoint_devuelve_indicadores_que_cambian_con_el_presupuesto(): void
     {
         $this->crearDatosConocidos();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $con0 = $this->getJson('/api/analisis/topsis?presupuesto=0')->assertOk();
         $conTodo = $this->getJson('/api/analisis/topsis?presupuesto=1000000')->assertOk();

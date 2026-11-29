@@ -106,7 +106,7 @@ construye sobre el sistema existente sin modificar la tabla `reportes`.
 | Parámetros de costo (supuestos) en `dss_parametros` | `app/Models/DssParametro.php`, `database/seeders/DssParametrosSeeder.php` |
 | Presupuesto, decisión, "¿Por qué?" y "Sin sustento" en la pestaña Ranking | `resources/js/components/dss/{ResumenPresupuesto,PanelExplicacion,SinSustento}.jsx` |
 | Indicadores de decisión (backlog, cobertura, baches cubiertos, concentración, calidad) y aviso de ETL desactualizado | `app/Services/Dss/IndicadoresService.php`, `resources/js/components/dss/{IndicadoresPanel,AvisoEtl}.jsx` |
-| Documentación | [`docs/dss/modelo.md`](docs/dss/modelo.md), [`docs/dss/indicadores.md`](docs/dss/indicadores.md), [`docs/dss/diccionario-datos.md`](docs/dss/diccionario-datos.md), [`docs/dss/etl.md`](docs/dss/etl.md) |
+| Documentación | [`docs/dss/modelo.md`](docs/dss/modelo.md), [`docs/dss/filtrado.md`](docs/dss/filtrado.md), [`docs/dss/indicadores.md`](docs/dss/indicadores.md), [`docs/dss/diccionario-datos.md`](docs/dss/diccionario-datos.md), [`docs/dss/etl.md`](docs/dss/etl.md) |
 
 Cambios en código existente:
 - `ReporteController::OAXACA_BOUNDS` pasó de `private` a `public` para reutilizar los mismos límites geográficos en el ETL.
