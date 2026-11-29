@@ -9,13 +9,14 @@ use App\Services\Dss\RecomendacionService;
 use App\Services\TopsisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): indicadores formales y aviso de ETL desactualizado.
 class IndicadoresTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -385,7 +386,7 @@ class IndicadoresTest extends TestCase
     public function test_endpoint_devuelve_indicadores_que_cambian_con_el_presupuesto(): void
     {
         $this->crearDatosConocidos();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $con0 = $this->getJson('/api/analisis/topsis?presupuesto=0')->assertOk();
         $conTodo = $this->getJson('/api/analisis/topsis?presupuesto=1000000')->assertOk();

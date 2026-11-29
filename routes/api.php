@@ -58,14 +58,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/reparadores/{id}',         [ReparadorController::class, 'show']);
     Route::get('/ubicacion/sugerir',       [UbicacionController::class, 'sugerir']);
 
-    // Análisis TOPSIS + IA
-    Route::get('/analisis/topsis',              [AnalisisController::class, 'topsis']);
-    Route::post('/analisis/ia-recomendacion',   [AnalisisController::class, 'iaRecomendacion']);
+    // Pantalla de Priorización (módulo DSS): solo roles de gobierno que la ven en el frontend.
+    // Incluye la recomendación IA, que consume la API key de OpenAI.
+    Route::middleware('rol:supervisor,autoridad')->group(function () {
+        // Análisis TOPSIS + IA (la pestaña "Por zonas" usa la misma respuesta de topsis)
+        Route::get('/analisis/topsis',              [AnalisisController::class, 'topsis']);
+        Route::post('/analisis/ia-recomendacion',   [AnalisisController::class, 'iaRecomendacion']);
 
-    // Módulo DSS (Proyecto Integrador DSTD): ETL y calidad de datos
-    Route::get('/dss/etl/ultima',     [DssController::class, 'ultimaEjecucion']);
-    Route::get('/dss/etl/anomalias',  [DssController::class, 'anomalias']);
-    Route::post('/dss/etl/ejecutar',  [DssController::class, 'ejecutar']);
+        // Módulo DSS (Proyecto Integrador DSTD): ETL y calidad de datos
+        Route::get('/dss/etl/ultima',     [DssController::class, 'ultimaEjecucion']);
+        Route::get('/dss/etl/anomalias',  [DssController::class, 'anomalias']);
+        Route::post('/dss/etl/ejecutar',  [DssController::class, 'ejecutar']);
+    });
 });
 
 // Catálogos — public

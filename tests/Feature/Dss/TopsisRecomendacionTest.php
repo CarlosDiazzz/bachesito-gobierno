@@ -8,13 +8,14 @@ use App\Services\Dss\RecomendacionService;
 use App\Services\TopsisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): TOPSIS sobre datos limpios y recomendación por presupuesto.
 class TopsisRecomendacionTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -349,7 +350,7 @@ class TopsisRecomendacionTest extends TestCase
     public function test_endpoint_escenario_personalizado_que_suma_100(): void
     {
         $this->crearEjemploManual();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
             'escenario' => 'personalizado',
@@ -365,7 +366,7 @@ class TopsisRecomendacionTest extends TestCase
 
     public function test_endpoint_rechaza_con_422_pesos_que_no_suman_100(): void
     {
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
             'escenario' => 'personalizado',
@@ -378,7 +379,7 @@ class TopsisRecomendacionTest extends TestCase
 
     public function test_endpoint_rechaza_pesos_fuera_de_rango_o_sin_pesos(): void
     {
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $this->getJson('/api/analisis/topsis?'.http_build_query([
             'escenario' => 'personalizado',
@@ -392,7 +393,7 @@ class TopsisRecomendacionTest extends TestCase
     public function test_endpoint_acepta_el_formato_legado_peso_criterio(): void
     {
         $this->crearEjemploManual();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         // Formato anterior: 4 pesos que suman 85; densidad_zona se toma del escenario base (15)
         $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&peso_severidad=40&peso_tipo_via=20&peso_dias_pendiente=15&peso_score_ia=10')
@@ -441,7 +442,7 @@ class TopsisRecomendacionTest extends TestCase
     public function test_endpoint_conserva_campos_anteriores_y_agrega_los_nuevos(): void
     {
         $this->crearEjemploManual();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&presupuesto=600')->assertOk();
 

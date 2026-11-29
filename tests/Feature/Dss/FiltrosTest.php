@@ -7,7 +7,7 @@ use App\Services\Dss\EtlService;
 use App\Services\TopsisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 /**
@@ -19,6 +19,7 @@ use Tests\TestCase;
 class FiltrosTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -99,7 +100,7 @@ class FiltrosTest extends TestCase
         $this->assertSame(['F-B'], $this->folios(['estado' => 'validado']));
 
         // Los valores del select de la pantalla coinciden con el enum de la BD
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
         foreach (['pendiente' => 'F-A', 'validado' => 'F-B', 'asignado' => 'F-C', 'en_proceso' => 'F-D'] as $estado => $folio) {
             $res = $this->getJson("/api/analisis/topsis?estado={$estado}")->assertOk();
             $this->assertSame([$folio], array_column($res->json('ranking'), 'folio'), $estado);
@@ -147,7 +148,7 @@ class FiltrosTest extends TestCase
 
     public function test_meta_mostrando_n_de_m_y_presupuesto_sobre_los_filtrados(): void
     {
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $res = $this->getJson('/api/analisis/topsis?colonia=Reforma&presupuesto=1000000')->assertOk();
 

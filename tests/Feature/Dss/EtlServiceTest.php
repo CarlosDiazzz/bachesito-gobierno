@@ -10,13 +10,14 @@ use App\Services\Dss\EtlService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\ConRoles;
 use Tests\TestCase;
 
 // Módulo DSS (Proyecto Integrador DSTD): pruebas de las reglas de limpieza del ETL.
 class EtlServiceTest extends TestCase
 {
     use RefreshDatabase;
+    use ConRoles;
 
     private int $municipioId;
 
@@ -282,7 +283,7 @@ class EtlServiceTest extends TestCase
         $this->crearReporte(['numero_exterior' => null]);
         $this->crearReporte(['colonia_id' => null]);
         $e = $this->ejecutar();
-        Sanctum::actingAs(User::find($this->userId));
+        $this->actuarComo('autoridad', $this->userId);
 
         $info = $this->getJson("/api/dss/etl/anomalias?ejecucion_id={$e->id}&severidad=informativo")->assertOk();
         $this->assertSame(['numero_exterior'], array_column($info->json('data'), 'campo'));
