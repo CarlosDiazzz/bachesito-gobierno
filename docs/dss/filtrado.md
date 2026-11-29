@@ -10,7 +10,7 @@ etapa. Implementación: `EtlService` (etapas 1–3), `TopsisService::rankear()` 
 
 Ejecución ETL **#5** (29 nov 2026) sobre la base de demostración: reportes de `DemoDataSeeder`,
 reportes reales capturados en la app y los 20 simulados de `DatosSuciosSeeder`. El filtro de
-ejemplo es **colonia = Centro Histórico** y el presupuesto es de **$10,000**.
+ejemplo es **colonia = Centro Histórico** y el presupuesto es de **$1,000**.
 
 ```mermaid
 flowchart TD
@@ -18,11 +18,12 @@ flowchart TD
     B["Reportes activos leídos por el ETL<br/><b>37</b>"] -->|"− 6 descartados<br/>(4 coordenadas, 2 fechas futuras)<br/>− 2 fusionados (duplicados)"| C
     C["Cargados en dss_reportes_limpios<br/><b>29</b>"] -->|"− 2 sin sustento<br/>(sin análisis IA o confianza &lt; 0.5)"| D
     D["Con sustento: entran al TOPSIS<br/><b>27</b>"] -->|"filtro de la pantalla<br/>colonia = Centro Histórico"| E
-    E["Después de filtros: se normaliza y rankea<br/><b>8</b>"] -->|"greedy por presupuesto<br/>$10,000"| F
-    F["Recomendados<br/><b>7</b>"]
+    E["Después de filtros: se normaliza y rankea<br/><b>8</b>"] -->|"greedy por presupuesto<br/>$1,000"| F
+    F["Recomendados<br/><b>4</b>"]
 ```
 
-Sin filtros, los 27 reportes con sustento se rankean y con $10,000 se recomiendan 6.
+Sin filtros, los 27 reportes con sustento cuestan $7,596.41 en total (área × $493.27). Con $3,000 se
+recomiendan 9, y con $10,000 alcanza para los 27.
 
 La pantalla muestra la relación entre las etapas 4 y 5 como **"Mostrando N de M reportes con
 sustento"** (`meta.total` y `meta.total_con_sustento`).
@@ -68,7 +69,7 @@ cambia: 92.8 sin filtro y 92.4 con filtro. Ya está cerca del ideal en los dos c
 **Consecuencias para leer los resultados:**
 - Un score solo se puede comparar con otros del mismo conjunto (mismo escenario y mismos filtros).
 - **El presupuesto completo se reparte entre los reportes filtrados.** Con el filtro de colonia,
-  los $10,000 se asignan solo a Centro Histórico (7 recomendados de 8).
+  los $1,000 se asignan solo a Centro Histórico (4 recomendados de 8: $823.77 comprometidos).
 - Los indicadores (cobertura, baches cubiertos, concentración, antigüedad) se calculan sobre los
   reportes filtrados. La lista "sin sustento" también se filtra.
 

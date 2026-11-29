@@ -27,12 +27,12 @@ fuera porque no participan en la decisión.
 {
   "clave": "cobertura_presupuestal",
   "nombre": "Cobertura presupuestal",
-  "valor": 24.1,
+  "valor": 39.3,
   "unidad": "%",
   "formula": "costo de recomendados / costo total de baches rankeados × 100",
   "fuente": "Costo estimado (área × costo_m2 + costo fijo, dss_parametros) y presupuesto usado",
-  "interpretacion": "El presupuesto cubre el 24.1 % del costo pendiente ($9,495 de $39,330).",
-  "detalle": { "costo_recomendados": 9495, "costo_total_pendiente": 39330 }
+  "interpretacion": "El presupuesto cubre el 39.3 % del costo pendiente ($2,984.28 de $7,596.41). No incluye 2 reportes excluidos por falta de sustento (datos insuficientes).",
+  "detalle": { "costo_recomendados": 2984.28, "costo_total_pendiente": 7596.41 }
 }
 ```
 
