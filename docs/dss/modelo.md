@@ -165,6 +165,15 @@ Los valores, su fuente y su URL están en la tabla `dss_parametros` (columnas `v
 
 **Costo por bache** = área × costo_m2 + costo_fijo = **área × $493.27** (con el fijo en 0).
 
+**Supuestos sin fuente pública** (se pueden ajustar en `dss_parametros`):
+
+- `costo_fijo_movilizacion = 0`: el precio unitario QL12BC ya incluye herramienta y equipo, así que
+  no se suma un cargo por movilización. Se conserva el parámetro por si el municipio cobra uno aparte.
+- `area_default_m2 = 0.5`: solo se usa cuando el análisis IA no estimó el área del bache (en la demo,
+  los reportes simulados `SIM-`). En ese caso el costo es 0.5 × $493.27 = $246.64. El bache se marca
+  con "área supuesta" en la explicación y en el Excel. Los reportes con área estimada por la IA
+  usan su propia área.
+
 ### Fuente principal: Tabulador de la Ciudad de México
 
 - **Documento:** [*Tabulador General de Precios Unitarios del Gobierno de la Ciudad de México*,
@@ -178,8 +187,9 @@ Los valores, su fuente y su URL están en la tabla `dss_parametros` (columnas `v
   superficie, herramienta y equipo. El encabezado del tabulador indica un **indirecto integrado del
   27.38 %**, así que no es solo costo directo.
 - **Qué no se sabe:** el documento no dice si los precios incluyen IVA. En obra pública el IVA suele
-  agregarse aparte, pero no está confirmado en el tabulador. El concepto tampoco dice "en caliente"
-  de forma explícita. El concepto vecino QL12BB (5 cm, mezcla *templada*, con materiales) vale $355.85/m².
+  agregarse aparte, pero no está confirmado en el tabulador. El concepto se refiere a "mezcla
+  asfáltica" sin especificar su tipo. El concepto vecino QL12BB (5 cm, mezcla *templada*, con
+  materiales) vale $355.85/m².
 
 ### Referencias cruzadas
 
@@ -192,8 +202,11 @@ Los valores, su fuente y su URL están en la tabla `dss_parametros` (columnas `v
 - **Puebla, 2025:** La Jornada de Oriente (nov 2025) reporta contratos de bacheo en Puebla de $4,340
   a $7,236 por m³, unos **$217–$362 por m²** con 5 cm de espesor.
   [Nota](https://www.lajornadadeoriente.com.mx/puebla/tasa-chedraui-en-5-mil-313-pesos-el-metro-cubico-de-asfalto-para-bacheo-eduardo-rivera-lo-elevo-hasta-7-mil-235-pesos/).
-- **Oaxaca:** en la búsqueda para este proyecto no se encontró un precio unitario público de bacheo
-  para Oaxaca de Juárez; por eso se usa el tabulador de la CDMX como aproximación.
+- **Oaxaca:** no hay un precio unitario público por m² de bacheo para Oaxaca de Juárez. El Gobierno
+  del Estado publicó una inversión de 135 mdp para el bacheo de 140 km de la zona metropolitana, sin
+  desglose por metro cuadrado
+  ([comunicado](https://www.oaxaca.gob.mx/comunicacion/invertiran-gobierno-del-estado-y-municipios-135-mdp-en-bacheo-de-la-zona-metropolitana-de-oaxaca/)).
+  Por eso se usa el tabulador de la CDMX como aproximación.
 
 **Lectura.** El valor del modelo ($493.27/m²) incluye la mezcla y un espesor de 7.5 cm. Queda por
 encima de los contratos de Puebla ($217–$362/m²) y por debajo de Tijuana ($559.73/m²), que además no
