@@ -64,11 +64,22 @@ El detalle de cada variable está en [diccionario-datos.md](diccionario-datos.md
 
 ### Pesos personalizados
 
-La interfaz permite modificar severidad, tipo de vía, días pendientes y score IA mediante
-sliders. Los cuatro criterios distribuyen el 85% disponible y la densidad zonal conserva el
-15%, por lo que el total es siempre 100%. Se envían como porcentajes en `peso_severidad`,
-`peso_tipo_via`, `peso_dias_pendiente` y `peso_score_ia` al endpoint `GET /api/analisis/topsis`.
-La comparación de escenarios mantiene los pesos base en el escenario que no se está editando.
+El tercer escenario, **Personalizado**, permite definir los cinco pesos con controles deslizantes
+de 0 a 100 en pasos de 5. Arrancan con los pesos del escenario que estaba seleccionado.
+"Recalcular" solo se habilita cuando la suma es exactamente 100 %.
+
+- **API:** `GET /api/analisis/topsis?escenario=personalizado&pesos[severidad]=…&pesos[tipo_via]=…&pesos[dias_pendiente]=…&pesos[densidad_zona]=…&pesos[score_ia]=…`.
+- **Validación:** `TopsisRequest` exige cada peso entre 0 y 100 y una suma de 100. Si no, responde
+  **422** con *"Los pesos deben sumar 100 % (actual: X %)"*. Los porcentajes se convierten a fracción
+  antes de pasarlos a `TopsisService`, que no los redistribuye. La fórmula TOPSIS es la misma.
+- **Compatibilidad:** también se acepta el formato anterior `peso_<criterio>`. Los criterios que no
+  se envían toman el peso del escenario base (`escenario_base`, equilibrado por defecto).
+- **Respuesta:** `meta.pesos` y `meta.pesos_porcentaje` muestran los pesos usados.
+- **Interfaz:** la tarjeta "Score promedio" muestra la diferencia contra el escenario equilibrado, y
+  "Comparar escenarios" permite comparar Personalizado contra Equilibrado o contra Rezago.
+
+Los filtros de la pantalla se aplican antes de normalizar, así que el score depende del conjunto
+filtrado. El detalle está en [filtrado.md](filtrado.md).
 
 ## 4. Pasos de TOPSIS
 
@@ -135,6 +146,11 @@ pedir un nuevo análisis.
 
 Si no existe ninguna ejecución ETL completada, el ranking usa los reportes sin depurar y `meta`
 incluye `fuente: "reportes_sin_etl"` con un aviso.
+
+Una ubicación incompleta (sin número exterior, sin nombre de vía o con colonia imputada) **no**
+quita el sustento: esos datos no son criterios del modelo. Quedan como anomalía "marcado" para
+completarlos en campo. El orden completo de inclusión y exclusión, con el embudo de la última
+ejecución, está en [filtrado.md](filtrado.md).
 
 ## 7. Supuestos de costos
 
