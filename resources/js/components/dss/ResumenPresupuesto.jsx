@@ -88,15 +88,22 @@ export default function ResumenPresupuesto({ meta, presupuesto, setPresupuesto, 
             ))}
           </div>
         )}
-        {meta?.parametros_costo && (
-          <p style={{ margin:'10px 0 0', fontSize:10, color:'var(--text-muted)' }}>
-            Costo por bache = área × {dinero(meta.parametros_costo.costo_m2)}/m² + {dinero(meta.parametros_costo.costo_fijo_movilizacion)} de movilización
-            (área supuesta {meta.parametros_costo.area_default_m2} m² si la IA no la estimó). El costo por m² toma como referencia el concepto QL12BC del Tabulador General de Precios Unitarios CDMX, enero 2025; el fijo de movilización y la aplicación en Oaxaca son supuestos locales.
-            {meta.parametros_costo.fuente_costo_m2?.url && (
-              <> <a href={meta.parametros_costo.fuente_costo_m2.url} target="_blank" rel="noreferrer" style={{ color:'var(--primary)', fontWeight:800 }}>Ver fuente</a>.</>
-            )}
-          </p>
-        )}
+        {meta?.parametros_costo && (() => {
+          // Valor, fuente y URL vienen de dss_parametros (meta.parametros_costo.detalle)
+          const p = meta.parametros_costo
+          const m2 = p.detalle?.costo_m2 ?? { valor: p.costo_m2, fuente: p.fuente_costo_m2?.descripcion, fuente_url: p.fuente_costo_m2?.url }
+          const fijo = Number(p.costo_fijo_movilizacion ?? 0)
+          return (
+            <p style={{ margin:'10px 0 0', fontSize:10, color:'var(--text-muted)', lineHeight:1.5 }}>
+              Costo por bache = área × {dinero(m2.valor)}/m²{fijo > 0 && <> + {dinero(fijo)} de movilización</>}
+              {' '}(área supuesta {p.area_default_m2} m² si la IA no la estimó).
+              {m2.fuente && <> {m2.fuente}</>}
+              {m2.fuente_url && (
+                <> <a href={m2.fuente_url} target="_blank" rel="noopener noreferrer" style={{ color:'var(--primary)', fontWeight:800 }}>Fuente ↗</a></>
+              )}
+            </p>
+          )
+        })()}
       </div>
     </div>
   )

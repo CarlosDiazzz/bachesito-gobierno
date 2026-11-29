@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\DssParametro;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,11 @@ class DssParametrosSeeder extends Seeder
                 'descripcion' => 'SUPUESTO: área usada cuando el análisis IA no estima el área del bache.',
             ],
         ];
+
+        foreach ($parametros as &$p) {
+            $p += DssParametro::FUENTES_DEFAULT[$p['clave']];
+        }
+        unset($p);
 
         foreach ($parametros as $p) {
             DB::table('dss_parametros')->updateOrInsert(
