@@ -319,23 +319,88 @@ class TopsisRecomendacionTest extends TestCase
         $this->assertSame($a['meta'], $b['meta']);
     }
 
-    public function test_pesos_personalizados_se_normalizan_y_cambian_el_ranking(): void
+    public function test_pesos_personalizados_se_usan_tal_cual_y_cambian_el_ranking(): void
     {
         $this->crearEjemploManual();
 
         $topsis = app(TopsisService::class);
-        $topsis->usarEscenario('equilibrado', [
-            'severidad' => 0,
-            'tipo_via' => 0,
-            'dias_pendiente' => 100,
-            'score_ia' => 0,
+        $topsis->usarPesosPersonalizados([
+            'severidad' => 0.0, 'tipo_via' => 0.0, 'dias_pendiente' => 1.0, 'densidad_zona' => 0.0, 'score_ia' => 0.0,
         ]);
 
         $ranking = $topsis->rankear();
 
-        $this->assertEqualsWithDelta(1.0, array_sum($topsis->pesos()), 0.000001);
-        $this->assertGreaterThan(0.8, $topsis->pesos()['dias_pendiente']);
-        $this->assertSame('B2', $ranking[0]['folio']);
+        $this->assertSame('personalizado', $topsis->escenarioActual());
+        $this->assertSame(1.0, $topsis->pesos()['dias_pendiente']);   // sin redistribución
+        $this->assertSame(0.0, $topsis->pesos()['densidad_zona']);
+        $this->assertSame('B2', $ranking[0]['folio']);                // el de más días pendientes
+    }
+
+    public function test_pesos_personalizados_que_no_suman_uno_se_rechazan_en_el_servicio(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        app(TopsisService::class)->usarPesosPersonalizados([
+            'severidad' => 0.5, 'tipo_via' => 0.5, 'dias_pendiente' => 0.5, 'densidad_zona' => 0.0, 'score_ia' => 0.0,
+        ]);
+    }
+
+    public function test_endpoint_escenario_personalizado_que_suma_100(): void
+    {
+        $this->crearEjemploManual();
+        Sanctum::actingAs(User::find($this->userId));
+
+        $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 10, 'tipo_via' => 10, 'dias_pendiente' => 60, 'densidad_zona' => 10, 'score_ia' => 10],
+        ]))->assertOk();
+
+        $this->assertSame('personalizado', $res->json('meta.escenario'));
+        $this->assertEqualsWithDelta(0.60, $res->json('meta.pesos.dias_pendiente'), 0.0001);
+        $this->assertEquals(60, $res->json('meta.pesos_porcentaje.dias_pendiente'));
+        $this->assertSame('B2', $res->json('ranking.0.folio'));
+        $this->assertSame('Personalizado', $res->json('meta.escenarios.personalizado.nombre'));
+    }
+
+    public function test_endpoint_rechaza_con_422_pesos_que_no_suman_100(): void
+    {
+        Sanctum::actingAs(User::find($this->userId));
+
+        $res = $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 30, 'tipo_via' => 25, 'dias_pendiente' => 20, 'densidad_zona' => 15, 'score_ia' => 5],
+        ]));
+
+        $res->assertStatus(422)->assertJsonValidationErrors(['pesos']);
+        $this->assertSame('Los pesos deben sumar 100 % (actual: 95 %).', $res->json('errors.pesos.0'));
+    }
+
+    public function test_endpoint_rechaza_pesos_fuera_de_rango_o_sin_pesos(): void
+    {
+        Sanctum::actingAs(User::find($this->userId));
+
+        $this->getJson('/api/analisis/topsis?'.http_build_query([
+            'escenario' => 'personalizado',
+            'pesos' => ['severidad' => 120, 'tipo_via' => -20, 'dias_pendiente' => 0, 'densidad_zona' => 0, 'score_ia' => 0],
+        ]))->assertStatus(422)->assertJsonValidationErrors(['pesos.severidad', 'pesos.tipo_via']);
+
+        $this->getJson('/api/analisis/topsis?escenario=personalizado')
+            ->assertStatus(422)->assertJsonValidationErrors(['pesos']);
+    }
+
+    public function test_endpoint_acepta_el_formato_legado_peso_criterio(): void
+    {
+        $this->crearEjemploManual();
+        Sanctum::actingAs(User::find($this->userId));
+
+        // Formato anterior: 4 pesos que suman 85; densidad_zona se toma del escenario base (15)
+        $res = $this->getJson('/api/analisis/topsis?escenario=equilibrado&peso_severidad=40&peso_tipo_via=20&peso_dias_pendiente=15&peso_score_ia=10')
+            ->assertOk();
+
+        $this->assertSame('personalizado', $res->json('meta.escenario'));
+        $this->assertSame('equilibrado', $res->json('meta.escenario_base'));
+        $this->assertEqualsWithDelta(0.40, $res->json('meta.pesos.severidad'), 0.0001);
+        $this->assertEqualsWithDelta(0.15, $res->json('meta.pesos.densidad_zona'), 0.0001);
     }
 
     public function test_ejemplo_de_calculo_manual_coincide_con_el_sistema(): void

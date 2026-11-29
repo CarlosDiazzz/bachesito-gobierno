@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\TopsisRequest;
 use App\Models\Colonia;
 use App\Services\AiService;
 use App\Services\Dss\IndicadoresService;
@@ -20,49 +21,17 @@ class AnalisisController extends Controller
         private IndicadoresService $indicadores,
     ) {}
 
-  public function topsis(Request $request): JsonResponse
+  public function topsis(TopsisRequest $request): JsonResponse
 {
-    $datos = $request->validate([
-        'escenario'  => 'nullable|in:equilibrado,rezago',
-        'colonia_id' => 'nullable|integer|exists:colonias,id',
-        'colonia'    => 'nullable|string|max:100',
-        'estado'     => 'nullable|in:pendiente,validado,asignado,en_proceso',
-        'severidad'  => 'nullable|in:alta,media,baja',
-        'dias_min'   => 'nullable|integer|min:0|max:3650',
-        'buscar'     => 'nullable|string|max:100',
-        'presupuesto' => 'nullable|numeric|min:0|max:1000000000',
-        'peso_severidad' => 'nullable|numeric|min:0|max:100',
-        'peso_tipo_via' => 'nullable|numeric|min:0|max:100',
-        'peso_dias_pendiente' => 'nullable|numeric|min:0|max:100',
-        'peso_score_ia' => 'nullable|numeric|min:0|max:100',
-    ]);
+    // Validación (incluida la suma de 100 % de los pesos personalizados) en TopsisRequest
+    $presupuesto = $request->presupuesto();
+    $filtros = $request->filtros();
 
-    $escenario = $datos['escenario'] ?? 'equilibrado';
-    $presupuesto = isset($datos['presupuesto']) && $datos['presupuesto'] !== ''
-        ? (float) $datos['presupuesto']
-        : null;
-    $pesosPersonalizados = [
-        'severidad' => $datos['peso_severidad'] ?? null,
-        'tipo_via' => $datos['peso_tipo_via'] ?? null,
-        'dias_pendiente' => $datos['peso_dias_pendiente'] ?? null,
-        'score_ia' => $datos['peso_score_ia'] ?? null,
-    ];
-    $pesosPersonalizados = array_filter($pesosPersonalizados, fn ($valor) => $valor !== null && $valor !== '');
-    unset(
-        $datos['escenario'],
-        $datos['presupuesto'],
-        $datos['peso_severidad'],
-        $datos['peso_tipo_via'],
-        $datos['peso_dias_pendiente'],
-        $datos['peso_score_ia']
-    );
-
-    $filtros = array_filter(
-        $datos,
-        fn ($valor) => $valor !== null && $valor !== ''
-    );
-
-    $this->topsis->usarEscenario($escenario, $pesosPersonalizados);
+    if ($request->usaPesosPersonalizados()) {
+        $this->topsis->usarPesosPersonalizados($request->pesosFraccion(), $request->escenarioBase());
+    } else {
+        $this->topsis->usarEscenario($request->input('escenario', 'equilibrado'));
+    }
 
     $ranking = $this->topsis->rankear($filtros);
     $zonas = $this->topsis->resumenZonas($filtros);
@@ -89,7 +58,9 @@ class AnalisisController extends Controller
             'num_sin_sustento' => count($this->topsis->sinSustento()),
             'total' => count($ranking),
             'escenario' => $this->topsis->escenarioActual(),
+            'escenario_base' => $this->topsis->escenarioBase(),
             'pesos' => $this->topsis->pesos(),
+            'pesos_porcentaje' => array_map(fn ($p) => round($p * 100, 2), $this->topsis->pesos()),
             'escenarios' => $this->topsis->escenarios(),
             'filtros' => $filtros,
             'colonias' => $colonias,

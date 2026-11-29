@@ -38,13 +38,14 @@ class TopsisService
 
 private array $weights;
 private string $escenarioActual = 'equilibrado';
+private string $escenarioBase = 'equilibrado';
 
 public function __construct()
 {
     $this->usarEscenario($this->escenarioActual);
 }
 
-public function usarEscenario(string $escenario, array $pesosPersonalizados = []): void
+public function usarEscenario(string $escenario): void
 {
     if (!array_key_exists($escenario, self::ESCENARIOS)) {
         throw new \InvalidArgumentException(
@@ -53,34 +54,47 @@ public function usarEscenario(string $escenario, array $pesosPersonalizados = []
     }
 
     $this->escenarioActual = $escenario;
+    $this->escenarioBase = $escenario;
     $this->weights = self::ESCENARIOS[$escenario]['pesos'];
+}
 
-    // Los cuatro pesos editables llegan como porcentajes de entrada. La
-    // densidad zonal conserva el peso del escenario y los cuatro criterios se
-    // redistribuyen sobre el porcentaje restante, de modo que la suma sea 1.
-    $criteriosEditables = ['severidad', 'tipo_via', 'dias_pendiente', 'score_ia'];
-    if ($pesosPersonalizados) {
-        $editables = collect($criteriosEditables)->mapWithKeys(function ($criterio) use ($pesosPersonalizados) {
-            $valor = array_key_exists($criterio, $pesosPersonalizados)
-                ? $pesosPersonalizados[$criterio]
-                : ($this->weights[$criterio] * 100);
+/**
+ * Módulo DSS: escenario "personalizado" con pesos definidos por el usuario.
+ * Recibe fracciones de los 5 criterios que suman 1 (la validación de que los
+ * porcentajes sumen 100 se hace en TopsisRequest). La fórmula TOPSIS no cambia.
+ */
+public function usarPesosPersonalizados(array $pesos, string $escenarioBase = 'equilibrado'): void
+{
+    $criterios = array_keys(self::ESCENARIOS['equilibrado']['pesos']);
 
-            return [$criterio => max(0, (float) $valor)];
-        });
-
-        $sumaEditables = $editables->sum();
-        if ($sumaEditables > 0) {
-            $disponible = 1 - $this->weights['densidad_zona'];
-            foreach ($criteriosEditables as $criterio) {
-                $this->weights[$criterio] = ($editables[$criterio] / $sumaEditables) * $disponible;
-            }
-        }
+    if (array_diff($criterios, array_keys($pesos)) || array_diff(array_keys($pesos), $criterios)) {
+        throw new \InvalidArgumentException('Los pesos personalizados deben incluir exactamente: '.implode(', ', $criterios).'.');
     }
+
+    if (abs(array_sum($pesos) - 1) > 0.0001) {
+        throw new \InvalidArgumentException('Los pesos personalizados deben sumar 1.');
+    }
+
+    $this->usarEscenario($escenarioBase);
+    $this->escenarioActual = 'personalizado';
+    $this->weights = array_map('floatval', array_replace(array_fill_keys($criterios, 0.0), $pesos));
 }
 
 public function escenarios(): array
 {
-    return self::ESCENARIOS;
+    return self::ESCENARIOS + [
+        'personalizado' => [
+            'nombre' => 'Personalizado',
+            'descripcion' => 'Pesos definidos por el usuario con los controles deslizantes (suman 100 %).',
+            'pesos' => $this->escenarioActual === 'personalizado' ? $this->weights : null,
+        ],
+    ];
+}
+
+/** Escenario cuyos pesos se usaron como punto de partida (para "personalizado"). */
+public function escenarioBase(): string
+{
+    return $this->escenarioBase;
 }
 
 public function escenarioActual(): string
